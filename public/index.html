@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171714">
+  <title>Tavern Engine</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><span>TAVERN ENGINE</span><small>PROTOTYPE 0.8.1</small></div>
+      <div class="topbar-right">
+        <span id="connection-indicator" class="connection"><i></i> Проверка подключения…</span>
+        <button id="toggle-scene" class="button button-quiet narrow-only">Сцена</button>
+        <button id="toggle-tools" class="button button-quiet">Инструменты</button>
+        <button id="new-session" class="button button-quiet">Новая сессия</button>
+      </div>
+    </header>
+
+    <section class="location-header">
+      <div class="location-art" role="img" aria-label="Атмосферная иллюстрация таверны"></div>
+      <div class="location-plaque">
+        <div>
+          <div class="eyebrow">ТЕКУЩАЯ ЛОКАЦИЯ</div>
+          <h1 id="location-name">У семи дорог</h1>
+          <p id="location-description">Большой тракт · Окрестности торгового города</p>
+        </div>
+        <div class="location-time">
+          <strong id="game-date">День 1</strong>
+          <span id="game-weather">Время и погода не заданы</span>
+        </div>
+      </div>
+    </section>
+
+    <main class="workspace">
+      <aside id="scene-panel" class="scene-panel" aria-label="Сцена"><div id="scene"></div></aside>
+      <section class="chat-panel">
+        <div class="chat-heading">
+          <div class="chat-title"><img id="master-avatar" class="avatar" src="/assets/avatars/master.png" alt="Мастер" width="48" height="48"><div><span class="eyebrow">ИГРОВОЙ ЖУРНАЛ</span><h2 id="session-title">Новая сессия</h2></div></div>
+          <div class="chat-tools">
+            <select id="model-select" aria-label="Модель"><option value="">Модель не найдена</option></select>
+            <button id="export-chat" class="button button-quiet" title="Экспортировать диалог">Экспорт</button>
+          </div>
+        </div>
+        <div id="messages" class="messages" aria-live="polite">
+          <article class="message message-system">
+            <div class="message-label">МАСТЕР</div>
+            <div class="message-content">Добро пожаловать в Tavern Engine. Выберите подключение, модель и начните новую игровую сессию.</div>
+          </article>
+        </div>
+        <form id="composer" class="composer">
+          <textarea id="user-input" rows="3" placeholder="Опишите действие или задайте вопрос мастеру…" autocomplete="off"></textarea>
+          <div class="composer-bottom">
+            <span class="hint">Enter — отправить · Shift+Enter — новая строка</span>
+            <div class="composer-actions">
+              <button id="stop-generation" type="button" class="button button-danger" disabled>Остановить</button>
+              <button id="send-button" type="submit" class="button button-primary">Отправить ↗</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-head">
+          <span class="eyebrow">ИНСТРУМЕНТЫ</span>
+          <button id="collapse-sidebar" class="icon-button" aria-label="Свернуть панель" title="Свернуть панель">›</button>
+        </div>
+        <nav class="tab-list" aria-label="Панели">
+          <button class="tab active" data-tab="connection"><span>⚙</span><b>Модель</b></button>
+          <button class="tab" data-tab="notes"><span>✦</span><b>Заметки</b></button>
+          <button class="tab" data-tab="prompt"><span>✎</span><b>Промпт</b></button>
+          <button class="tab" data-tab="session"><span>▤</span><b>Сессия</b></button>
+          <button class="tab" data-tab="about"><span>◇</span><b>О проекте</b></button>
+          <button class="tab" data-tab="master"><span>⚔</span><b>Мастер</b></button>
+          <button class="tab" data-tab="characters"><span>☺</span><b>Персонажи</b></button>
+        </nav>
+        <div class="tab-content">
+          <section class="tab-pane active" id="tab-connection">
+            <h3>Режим игры</h3>
+            <div class="field"><label for="mode">Как отвечает мастер</label><select id="mode"><option value="pipeline">Конвейер ролей — несколько запросов за ход</option><option value="mono">Моно-мастер — один большой запрос</option></select></div>
+            <h3>Подключение модели</h3>
+            <div class="field"><label for="api-provider">Провайдер</label><select id="api-provider"></select></div>
+            <div class="field"><label for="api-url">Адрес API</label><input id="api-url" autocomplete="off"></div>
+            <div class="field"><label for="api-key">Ключ API</label><input id="api-key" type="password" autocomplete="off"></div>
+            <button id="api-save" type="button" class="button button-primary full-width">Подключить</button>
+            <button id="api-clear-key" type="button" class="button button-danger-outline full-width" hidden>Удалить ключ</button>
+            <p id="api-note" class="status-note"></p>
+            <div class="field"><label for="model-filter">Фильтр списка моделей</label><input id="model-filter" placeholder="например, flash"></div>
+            <button id="refresh-models" class="button button-secondary full-width">Обновить список моделей</button>
+            <p id="model-status" class="status-note">Ожидание проверки…</p>
+            <div id="mono-settings">
+            <div class="field"><label for="temperature">Температура <output id="temperature-value">0.85</output></label><input id="temperature" type="range" min="0" max="2" step="0.05" value="0.85"></div>
+            <div class="field"><label for="max-tokens">Максимум токенов ответа</label><input id="max-tokens" type="number" min="128" max="16384" step="128" value="2048"></div>
+            <label class="check"><input id="stream-toggle" type="checkbox" checked> Потоковый ответ</label>
+            </div>
+            <fieldset id="roles-fieldset"><p class="muted">Заявка → проверка движком → режиссёр → лицедеи → нарратор. Метки /think и /no_think понимают модели Qwen.</p><div id="roles"></div></fieldset>
+          </section>
+          <section class="tab-pane" id="tab-notes">
+            <h3>Заметки (долгая память)</h3>
+            <p class="muted">Факты с важностью от 1 до 10. Летописец добавляет и обновляет их после хода; можно править вручную.</p>
+            <fieldset id="notes-fieldset"><div id="notes"></div></fieldset>
+          </section>
+          <section class="tab-pane" id="tab-prompt">
+            <h3>Сцена и дополнения</h3>
+            <p class="muted">Локация, кто присутствует, характеры и кто что знает. Базовые правила ведущего движок добавляет сам.</p>
+            <textarea id="system-prompt" class="prompt-editor" placeholder="Локация, NPC, факты…"></textarea>
+            <button id="save-prompt" class="button button-secondary full-width">Сохранить</button>
+            <button id="insert-scene" class="button button-quiet full-width">Вставить тестовую сцену</button>
+            <p class="status-note">Промпт сохраняется локально в браузере.</p>
+          </section>
+          <section class="tab-pane" id="tab-session">
+            <h3>Текущая сессия</h3>
+            <div class="field"><label for="session-name">Название</label><input id="session-name" value="Новая сессия"></div>
+            <button id="rename-session" class="button button-secondary full-width">Переименовать</button>
+            <button id="save-session" class="button button-secondary full-width">Сохранить на компьютер</button>
+            <button id="load-session" class="button button-secondary full-width">Загрузить с компьютера</button>
+            <p class="status-note">Чтобы продолжить с телефона: на компьютере «Сохранить», на телефоне «Загрузить».</p>
+            <label class="check"><input id="fold-background" type="checkbox"> Сворачивать фон таверны</label>
+            <button id="clear-chat" class="button button-danger-outline full-width">Очистить историю</button>
+            <p class="status-note">История и состояние игры сохраняются в этом браузере. «Очистить историю» не меняет здоровье, время и журнал; «Новая сессия» сбрасывает всё, кроме настроек и промпта.</p>
+          </section>
+          <section class="tab-pane" id="tab-about">
+            <h3>Tavern Engine</h3>
+            <p>Локальный прототип интерфейса для текстовой RPG.</p>
+            <ul class="feature-list"><li>Чат с потоковой генерацией</li><li>LM Studio, OpenRouter, Gemini, Claude и совместимые API</li><li>Локальное сохранение истории и состояния</li><li>Кубики, проверки, здоровье, игровое время</li><li>Команды мастера с журналом</li><li>Реплики персонажей с аватарами и цветами</li><li>Правая панель с вкладками</li></ul>
+            <p class="muted">NPC, инвентарь, память мира и тактический бой появятся в следующих этапах.</p>
+          </section>
+          <section class="tab-pane" id="tab-master">
+            <h3>Инструменты мастера</h3>
+            <fieldset id="plot-fieldset"><div id="plot"></div></fieldset>
+            <label class="check"><input id="tools-enabled" type="checkbox"> Модель может вызывать инструменты</label>
+            <div class="field"><label for="max-calls">Вызовов за один ответ (1–10)</label><input id="max-calls" type="number" min="1" max="10" step="1"></div>
+            <h4>Игровое время</h4>
+            <div id="clock" class="entity"></div>
+            <h4>Здоровье (тестовые сущности)</h4>
+            <div id="entities"></div>
+            <h4>Ручной бросок</h4>
+            <form id="roll-form" class="roll-row"><input id="roll-formula" value="1d20" aria-label="Формула броска"><button class="button button-secondary">Бросить</button></form>
+            <p class="status-note">Ручные броски пишутся в журнал, модели не отправляются.</p>
+            <h4>Журнал инструментов</h4>
+            <button id="clear-journal" class="button button-quiet">Очистить журнал</button>
+            <ol id="journal" class="journal"></ol>
+          </section>
+          <section class="tab-pane" id="tab-characters">
+            <h3>Персонажи</h3>
+            <fieldset id="characters-fieldset">
+              <div id="cast"></div>
+              <details class="role"><summary>Реестр имён, цветов и портретов</summary>
+              <div id="character-list"></div>
+              <div id="unknown-speakers"></div>
+              <h4>Новый NPC</h4>
+              <form id="npc-form">
+                <div class="field"><label for="npc-name">Имя</label><input id="npc-name" maxlength="60" required></div>
+                <div class="field"><label for="npc-id">Постоянный ID (латиницей)</label><input id="npc-id" maxlength="64" pattern="[a-z0-9_\-]+" required></div>
+                <div class="field"><label for="npc-color">Цвет</label><input id="npc-color" type="color" value="#b8ad98"></div>
+                <button class="button button-secondary full-width">Добавить</button>
+              </form>
+              </details>
+            </fieldset>
+            <input id="avatar-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            <p id="avatar-status" class="status-note"></p>
+          </section>
+        </div>
+      </aside>
+      <button id="expand-sidebar" class="expand-sidebar" aria-label="Развернуть инструменты" title="Развернуть инструменты">‹</button>
+    </main>
+    <footer class="statusbar"><span>ЛОКАЛЬНЫЙ РЕЖИМ</span><span id="footer-status">Ожидание</span><span id="footer-note">Все данные остаются на этом ПК</span></footer>
+  </div>
+  <dialog id="card-dialog"></dialog>
+  <dialog id="npc-dialog"></dialog>
+  <dialog id="hero-dialog"></dialog>
+  <dialog id="avatar-dialog">
+    <h3>Предпросмотр портрета</h3>
+    <img id="avatar-preview" alt="Обрезанный портрет 512×512" width="256" height="256">
+    <p class="status-note">Обрезано по центру, 512×512.</p>
+    <div class="composer-actions"><button id="avatar-cancel" type="button" class="button">Отмена</button><button id="avatar-save" type="button" class="button button-primary">Сохранить</button></div>
+  </dialog>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+// Мир для конвейера: кто в сцене, динамические данные NPC и что каждому из них известно.
+
+import { findCharacter } from "../character-registry.js";
+import { healthStatus } from "../game-tools.js";
+
+export const MEMORY_LIMIT = 8;
+/** Изменяемые данные NPC (каноническая карточка не трогается). */
+export const STATE_FIELDS = [["mood", "Настроение"], ["place", "Где находится"], ["busy", "Чем занят"], ["look", "Изменения во внешности"]];
+const FIELD_LIMIT = 80;
+const short = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, FIELD_LIMIT) : "");
+const DEFAULT_PRESENT = ["agata_krum", "zizi_shmyg"];
+const KNOWLEDGE = /^\s*Кто что знает\s*:?\s*$/im;
+
+export function npcState(state, id) {
+  return (state.npcs[id] ??= { present: DEFAULT_PRESENT.includes(id), mood: "", place: "", busy: "", look: "", relations: {}, memories: [] });
+}
+
+export const npcList = (state) => state.characters.filter((c) => c.type === "npc");
+
+/** NPC, которые находятся в сцене и в состоянии действовать. */
+export function presentNpcs(state) {
+  return npcList(state).filter((c) => {
+    if (!npcState(state, c.id).present) return false;
+    const entity = state.game.entities.find((e) => e.id === c.id);
+    return !entity || !["dead", "unconscious"].includes(healthStatus(entity));
+  });
+}
+
+/** Общедоступная часть сцены: без раздела «Кто что знает». */
+export const publicScene = (text) => String(text ?? "").split(KNOWLEDGE)[0].trim();
+
+/** Из раздела «Кто что знает» — только строки, начинающиеся с имени этого персонажа. */
+export function sceneKnowledge(text, name) {
+  const section = String(text ?? "").split(KNOWLEDGE)[1] ?? "";
+  const first = name.split(" ")[0].toLowerCase();
+  return section.split("\n").map((l) => l.replace(/^\s*-\s*/, "").trim()).filter((l) => l.toLowerCase().startsWith(first));
+}
+
+export const cardFor = (canon, character) => canon.cards.find((c) => c.id === character.id) ?? { id: character.id, name: character.name };
+
+export const objects = (state) => state.game.entities.filter((e) => e.kind === "object");
+
+/** HP для NPC заводятся только когда по нему впервые бьют. */
+export function ensureEntity(state, id) {
+  let entity = state.game.entities.find((e) => e.id === id);
+  if (entity) return entity;
+  const character = findCharacter(state.characters, id);
+  if (!character) return null;
+  entity = { id, kind: "npc", name: character.name, hp: 10, maxHp: 10, dead: false };
+  state.game.entities.push(entity);
+  return entity;
+}
+
+export function remember(state, ids, memory) {
+  for (const id of ids) {
+    const npc = npcState(state, id);
+    npc.memories.push(memory);
+    npc.memories.splice(0, npc.memories.length - MEMORY_LIMIT);
+  }
+}
+
+export function normalizeNpcs(saved) {
+  const out = {};
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return out;
+  for (const [id, npc] of Object.entries(saved)) {
+    if (!npc || typeof npc !== "object") continue;
+    out[id] = {
+      present: npc.present === true,
+      ...Object.fromEntries(STATE_FIELDS.map(([key]) => [key, short(npc[key])])),
+      relations: Object.fromEntries(Object.entries(npc.relations && typeof npc.relations === "object" ? npc.relations : {}).map(([k, v]) => [k, short(v)]).filter(([, v]) => v)),
+      memories: (Array.isArray(npc.memories) ? npc.memories : []).filter((m) => typeof m === "string").slice(-MEMORY_LIMIT)
+    };
+  }
+  return out;
+}
+
+/** Новая игра: состав сцены остаётся, всё накопленное сбрасывается. */
+export function resetNpcs(state) {
+  for (const [id, npc] of Object.entries(state.npcs)) state.npcs[id] = { present: npc.present, mood: "", place: "", busy: "", look: "", relations: {}, memories: [] };
+}
+
+/** Предложение лицедея: пустая строка — без изменений, «нейтрально» убирает отношение из списка. */
+export function applyNpcChanges(state, id, changes, targets) {
+  const data = npcState(state, id);
+  for (const [key] of STATE_FIELDS) if (short(changes[key])) data[key] = short(changes[key]);
+  const relation = short(changes.relation);
+  if (!targets.includes(changes.relation_to) || !relation) return;
+  if (/^нейтрал/i.test(relation)) delete data.relations[changes.relation_to];
+  else data.relations[changes.relation_to] = relation;
+}
+
+/** Текущее состояние одной строкой на признак; здоровье — только если пострадал. */
+export function stateLines(state, id) {
+  const data = npcState(state, id);
+  const entity = state.game.entities.find((e) => e.id === id);
+  const lines = STATE_FIELDS.filter(([key]) => data[key]).map(([key, title]) => `${title}: ${data[key]}`);
+  if (entity && entity.hp < entity.maxHp) lines.push(`Здоровье: ранен, ${entity.hp} из ${entity.maxHp}`);
+  const nameOf = (target) => (target === "player" ? state.characters.find((c) => c.type === "player")?.name : findCharacter(state.characters, target)?.name) ?? target;
+  for (const [target, text] of Object.entries(data.relations ?? {})) lines.push(`Отношение к «${nameOf(target)}» сейчас: ${text}`);
+  return lines;
+}

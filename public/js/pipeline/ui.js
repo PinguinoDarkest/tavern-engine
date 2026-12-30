@@ -1,0 +1,217 @@
+// Интерфейс конвейера: настройки ролей, индикатор этапа, журнал этапов, участники сцены.
+
+import { element } from "../dialogue-renderer.js";
+import { findCharacter } from "../character-registry.js";
+import { ROLES } from "./roles.js";
+import { npcState, STATE_FIELDS } from "./world.js";
+import { GENERAL, MASTER, LIMITS as NOTES, byPriority, addNote } from "./notes.js";
+
+const DOTS = 4;
+const STAGE_KEEP = 10;
+
+/** «Изучаю заявку.» → «....» по точке в секунду, пока идёт запрос. */
+export function stageIndicator() {
+  let timer = null;
+  let node = null;
+  let label = "";
+  let dots = 1;
+  const draw = () => { if (node) node.textContent = `${label}${".".repeat(dots)}`; };
+  return {
+    show(article, text) {
+      if (text !== label) { label = text; dots = 1; }
+      node = article.querySelector(".stage") ?? element("div", "stage");
+      article.append(node);
+      draw();
+      timer ??= setInterval(() => { dots = (dots % DOTS) + 1; draw(); }, 1000);
+    },
+    stop() {
+      clearInterval(timer);
+      timer = null;
+      node?.remove();
+      node = null;
+      label = "";
+    }
+  };
+}
+
+export function stagesView(item) {
+  const calls = item.stages.filter((s) => s.stage !== "check");
+  const ms = calls.reduce((sum, s) => sum + (s.ms ?? 0), 0);
+  const tokens = calls.reduce((sum, s) => sum + (s.tokens ?? 0), 0);
+  const root = element("details", "stages");
+  root.append(element("summary", "", `Этапы хода: запросов ${calls.length} · ${(ms / 1000).toFixed(1)} с${tokens ? ` · ${tokens} ток.` : ""}`));
+  // содержимое строится только при открытии: журнал большой, а перерисовок много
+  root.addEventListener("toggle", () => {
+    if (!root.open || root.childElementCount > 1) return;
+    for (const stage of item.stages) {
+      const node = element("details");
+      const info = [stage.attempt > 1 && `попытка ${stage.attempt}`, stage.ms !== undefined && `${(stage.ms / 1000).toFixed(1)} с`, stage.tokens && `${stage.tokens} ток.`, stage.error && `ошибка: ${stage.error}`];
+      node.append(element("summary", "", [stage.label, ...info].filter(Boolean).join(" · ")));
+      for (const [title, value] of [["Запрос", stage.request], ["Размышления", stage.reasoning], ["Сырой ответ", stage.raw], ["Результат", stage.parsed], ["Примечание", stage.note]]) {
+        if (value) node.append(element("div", "stage-title", title), element("pre", "", value));
+      }
+      root.append(node);
+    }
+  });
+  return root;
+}
+
+/** Журнал этапов хранится только для последних ходов, чтобы не переполнить браузер. */
+export function trimStages(messages) {
+  messages.filter((m) => m.stages?.length).slice(0, -STAGE_KEEP).forEach((m) => { delete m.stages; });
+}
+
+function check(text, checked, onChange) {
+  const label = element("label", "check");
+  const input = element("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.addEventListener("change", () => onChange(input.checked));
+  label.append(input, ` ${text}`);
+  return label;
+}
+
+function numberField(text, value, { min, max, step = 1 }, onChange) {
+  const field = element("div", "field");
+  const input = element("input");
+  Object.assign(input, { type: "number", min, max, step, value });
+  input.addEventListener("change", () => {
+    const next = Math.max(min, Math.min(max, Number(input.value)));
+    if (Number.isFinite(next)) onChange(next);
+    input.value = Number.isFinite(next) ? next : value;
+  });
+  field.append(element("label", "", text), input);
+  return field;
+}
+
+export function renderRoles(container, state, models, changed) {
+  const settings = state.pipeline;
+  const nodes = [
+    check("Летописец: заметки (+1 запрос раз в несколько сообщений)", settings.chronicler, (v) => { settings.chronicler = v; changed(); }),
+    numberField("Летописец: раз в столько сообщений (не раньше пятого)", settings.notesEvery, { min: 1, max: 10 }, (v) => { settings.notesEvery = v; changed(); }),
+    check("Мастер игры: ведёт сюжет (+1 запрос)", settings.master, (v) => { settings.master = v; changed(); }),
+    check("Мастер может вводить и выводить NPC", settings.masterMoves, (v) => { settings.masterMoves = v; changed(); }),
+    check("Фоновая жизнь: разговоры, песни, посетители (+1 запрос)", settings.background, (v) => { settings.background = v; changed(); }),
+    check("Проверка повествования моделью (+1 запрос)", settings.verifier, (v) => { settings.verifier = v; changed(); }),
+    numberField("Ждать ответ модели, секунд", settings.limits.timeoutSec, { min: 30, max: 1800 }, (v) => { settings.limits.timeoutSec = v; changed(); }),
+    numberField("Лимит запросов за ход", settings.limits.llmCalls, { min: 3, max: 20 }, (v) => { settings.limits.llmCalls = v; changed(); }),
+    numberField("Реакций NPC за ход", settings.limits.actors, { min: 1, max: 6 }, (v) => { settings.limits.actors = v; changed(); }),
+    numberField("Дополнительных реакций по обращению", settings.limits.extraReactions, { min: 0, max: 3 }, (v) => { settings.limits.extraReactions = v; changed(); }),
+    numberField("Повторов при ошибке формата", settings.limits.retries, { min: 0, max: 2 }, (v) => { settings.limits.retries = v; changed(); })
+  ];
+  for (const [name, def] of Object.entries(ROLES)) {
+    const role = settings.roles[name];
+    const box = element("details", "role");
+    box.append(element("summary", "", def.title));
+    const field = element("div", "field");
+    const select = element("select");
+    for (const id of ["", ...new Set([...models.map((m) => m.id), role.model].filter(Boolean))]) {
+      const option = element("option", "", id || "Та же, что в чате");
+      option.value = id;
+      select.append(option);
+    }
+    select.value = role.model;
+    select.addEventListener("change", () => { role.model = select.value; changed(); });
+    field.append(element("label", "", "Модель"), select);
+    box.append(
+      field,
+      check("/think (без галочки — /no_think)", role.think, (v) => { role.think = v; changed(); }),
+      numberField("Температура", role.temperature, { min: 0, max: 2, step: 0.05 }, (v) => { role.temperature = v; changed(); }),
+      numberField("Максимум токенов", role.maxTokens, { min: 64, max: 16384, step: 64 }, (v) => { role.maxTokens = v; changed(); })
+    );
+    nodes.push(box);
+  }
+  container.replaceChildren(...nodes);
+}
+
+/** Изменяемые данные NPC: видно, что накопилось за игру, и можно поправить. */
+export function stateEditor(state, id, data, changed) {
+  const box = element("details", "role");
+  box.append(element("summary", "", "Состояние и отношения"));
+  const input = (title, value, onChange) => {
+    const field = element("div", "field");
+    const node = element("input");
+    Object.assign(node, { type: "text", maxLength: 80, value: value ?? "" });
+    node.addEventListener("change", () => { onChange(node.value.trim()); changed(); });
+    field.append(element("label", "", title), node);
+    box.append(field);
+  };
+  for (const [key, title] of STATE_FIELDS) input(title, data[key], (v) => { data[key] = v; });
+  for (const other of state.characters.filter((c) => c.id !== id && (c.type === "player" || npcState(state, c.id).present))) {
+    const target = other.type === "player" ? "player" : other.id;
+    input(`Отношение к «${other.name}» (пусто — нейтрально)`, data.relations?.[target], (v) => {
+      data.relations ??= {};
+      if (v) data.relations[target] = v; else delete data.relations[target];
+    });
+  }
+  return box;
+}
+
+/** Вкладка «Персонажи»: вход в картотеку. */
+export function renderCast(container, state, canon, changed, openCatalog) {
+  const open = element("button", "button button-primary full-width", `Картотека персонажей (${canon.cards.length})`);
+  open.type = "button";
+  open.addEventListener("click", () => openCatalog());
+  container.replaceChildren(open, element("p", "muted", "Кто сейчас в сцене — на левой панели."));
+}
+
+/** Вкладка «Мастер»: куда мастер ведёт сюжет. */
+export function renderPlot(container, state, changed) {
+  const plot = element("details", "role");
+  const area = element("textarea");
+  Object.assign(area, { rows: 6, maxLength: 1200, value: state.plot, placeholder: "Мастер заполнит сам. Можно подсказать, куда вести сюжет." });
+  area.addEventListener("change", () => { state.plot = area.value.trim(); changed(); });
+  plot.append(element("summary", "", "Сюжет мастера (спойлеры)"), area);
+  plot.open = container.querySelector("details")?.open ?? false;
+  container.replaceChildren(plot);
+}
+
+const ownerName = (state, id) => ({ [GENERAL]: "все", [MASTER]: "только мастер" })[id] ?? findCharacter(state.characters, id)?.name ?? id;
+
+/** Список заметок по убыванию важности, ручное добавление, правка важности и удаление. */
+export function renderNotes(container, state, changed) {
+  const pick = element("select");
+  for (const [value, text] of [["recent", "последние по обновлению"], ["priority", "самые важные"]]) {
+    const option = element("option", "", text);
+    option.value = value;
+    pick.append(option);
+  }
+  pick.value = state.pipeline.notesPick;
+  pick.addEventListener("change", () => { state.pipeline.notesPick = pick.value; changed(); });
+  const pickField = element("div", "field");
+  pickField.append(element("label", "", `Какие ${NOTES.general} общих и ${NOTES.npc} своих давать ролям`), pick);
+
+  const form = element("form");
+  const text = element("input");
+  Object.assign(text, { type: "text", maxLength: NOTES.text, required: true, placeholder: "Факт" });
+  const owner = element("select");
+  for (const id of [GENERAL, MASTER, ...state.characters.filter((c) => c.type === "npc").map((c) => c.id)]) {
+    const option = element("option", "", `Знают: ${ownerName(state, id)}`);
+    option.value = id;
+    owner.append(option);
+  }
+  const priority = element("input");
+  Object.assign(priority, { type: "number", min: 1, max: 10, value: 5, title: "Важность 1–10" });
+  form.append(text, owner, priority, element("button", "button button-secondary full-width", "Добавить заметку"));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    addNote(state, { text: text.value, priority: priority.value, owners: [owner.value], manual: true });
+    changed();
+  });
+
+  const list = element("ol", "journal");
+  for (const note of byPriority(state.notes)) {
+    const item = element("li");
+    const level = element("input", "note-priority");
+    Object.assign(level, { type: "number", min: 1, max: 10, value: note.priority, title: "Важность" });
+    level.addEventListener("change", () => { note.priority = Math.max(1, Math.min(10, Math.round(Number(level.value)) || 1)); changed(); });
+    const remove = element("button", "button button-danger-outline", "Удалить");
+    remove.type = "button";
+    remove.addEventListener("click", () => { state.notes.splice(state.notes.indexOf(note), 1); changed(); });
+    const row = element("div", "character-row");
+    row.append(level, element("time", "", `знают: ${note.owners.map((o) => ownerName(state, o)).join(", ")}`), remove);
+    item.append(element("div", "", note.text), row);
+    list.append(item);
+  }
+  container.replaceChildren(pickField, form, list);
+}

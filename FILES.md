@@ -1,0 +1,46 @@
+# 0.5
+Дополнения 0.5.1–0.5.2: public/js/pipeline/{notes,card-editor}.js, tests/cards.test.js, эндпоинт /api/cards в server.mjs, data/npcs-user.json (появляется после первой правки).
+Новое: public/js/pipeline/{pipeline,roles,schemas,resolve,world,cards,verify,ui}.js, public/data/npcs.json, tools/import-cards.mjs, import-cards.bat, compare.bat, tests/{pipeline.test.js,fake-roles.mjs,compare.mjs}.
+Изменено: app.js, chat.js, game-state.js, prompt.js, test-scene.js, tool-handler.js, index.html, main.css, mock-lmstudio.mjs, package.json.
+
+# Изменения относительно 0.2
+
+## Новые
+- public/assets/avatars/master-placeholder.png
+- public/assets/avatars/master.png
+- public/assets/avatars/npc-placeholder.png
+- public/assets/avatars/npcs/README.txt
+- public/assets/avatars/player-placeholder.png
+- public/js/avatar-manager.js
+- public/js/character-registry.js
+- public/js/dialogue-parser.js
+- public/js/dialogue-renderer.js
+- public/js/markdown.js
+- public/js/turns.js
+- tests/dialogue.test.js
+- tests/turns.test.js
+- FILES.md
+
+## Изменённые
+- CHANGELOG.md
+- KNOWN_LIMITATIONS.md
+- README.md
+- TEST_RESULTS.md
+- package.json
+- public/css/main.css
+- public/index.html
+- public/js/app.js
+- public/js/chat.js
+- public/js/game-state.js
+- public/js/storage.js
+- public/js/tool-handler.js
+- server.mjs
+- tests/integration.test.js
+- tests/mock-lmstudio.mjs
+- tests/protocol.test.js
+0.6.0: этапы мастера игры и фоновой жизни — в public/js/pipeline/{pipeline,roles,schemas,ui}.js; новых файлов нет.
+0.7.0: api.mjs, public/js/{card-io,scene-panel,undo,connection}.js, packs/, tavern.ico, start-lan.bat, create-shortcut.bat, tests/{api,pack-undo}.test.js.
+
+- public/js/hero.js, public/js/hero-ui.js — лист персонажа; tests/hero.test.js
+
+- start.command, start-lan.command — запуск на macOS

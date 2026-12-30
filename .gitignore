@@ -1,0 +1,8 @@
+# ключи и личные данные не попадают в репозиторий
+data/api.json
+data/npcs-user.json
+data/saves/*
+!data/saves/README.txt
+public/assets/avatars/npcs/*.png
+*.tmp
+node_modules/
