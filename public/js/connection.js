@@ -11,7 +11,7 @@ export function connectionPanel({ changed }) {
     $("api-url").value = p.url;
     $("api-url").disabled = !p.editable || !config.local;
     $("api-key").value = "";
-    $("api-key").placeholder = p.hasKey ? "Ключ сохранён; введите новый, чтобы заменить" : p.needsKey ? "Вставьте ключ" : "Обычно не нужен";
+    $("api-key").placeholder = p.hasKey ? "Ключ сохранён; введите новый, чтобы заменить" : p.id === "gigachat" ? "Вставьте Authorization Key" : p.needsKey ? "Вставьте ключ" : "Обычно не нужен";
     for (const id of ["api-provider", "api-key", "api-save", "api-clear-key"]) $(id).disabled = !config.local;
     $("api-clear-key").hidden = !p.hasKey;
     $("api-note").textContent = !config.local ? "Настройки подключения меняются только на компьютере с сервером."

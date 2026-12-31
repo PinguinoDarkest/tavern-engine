@@ -46,3 +46,5 @@
 - start.command, start-lan.command — запуск на macOS
 
 - public/js/budget.js — расчёт токенов; tests/scene-control.test.js
+
+- gigachat.mjs, certs/README.txt, tests/gigachat.test.js — провайдер GigaChat

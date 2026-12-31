@@ -5,13 +5,15 @@ import http from "node:http";
 import https from "node:https";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
+import { adaptGigaChat, proxyGigaChat, gigaModels } from "./gigachat.mjs";
 
 export const PROVIDERS = {
   lmstudio: { title: "LM Studio", url: "http://127.0.0.1:1234/v1", editable: true },
   openrouter: { title: "OpenRouter", url: "https://openrouter.ai/api/v1", needsKey: true },
   openai: { title: "Другой OpenAI-совместимый", url: "", editable: true },
   gemini: { title: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", needsKey: true },
-  claude: { title: "Claude (Anthropic)", url: "https://api.anthropic.com/v1", needsKey: true }
+  claude: { title: "Claude (Anthropic)", url: "https://api.anthropic.com/v1", needsKey: true },
+  gigachat: { title: "GigaChat", url: "https://api.giga.chat/v1", needsKey: true }
 };
 
 /** "http://host:1234" и "…/v1/chat/completions" приводятся к корню API. Пустая строка — адрес негоден. */
@@ -41,7 +43,8 @@ export function apiStore(file, envUrl) {
     await rename(`${file}.tmp`, file);
   }
   const urlOf = (config, id) => (PROVIDERS[id].editable && config.urls[id])
-    || (id === "lmstudio" && envUrl ? cleanUrl(envUrl) : PROVIDERS[id].url);
+    || (id === "lmstudio" && envUrl ? cleanUrl(envUrl) : "")
+    || (id === "gigachat" && process.env.GIGACHAT_API_URL) || PROVIDERS[id].url; // переменная — для тестов
   return {
     load,
     save,
@@ -100,15 +103,21 @@ export function adaptBody(api, body) {
   for (const m of data.messages ?? []) if (m.role === "system" && typeof m.content === "string") m.content = m.content.replace(/\n\/(no_)?think$/, "");
   // новые модели Claude отвечают ошибкой на температуру ниже 1 — не передаём
   if (api.id === "claude") delete data.temperature;
+  if (api.id === "gigachat") adaptGigaChat(data);
   return Buffer.from(JSON.stringify(data));
 }
 
 /** При отключении браузера (кнопка «Остановить») запрос к модели обрывается. */
 export function proxyChat(api, res, body, sendError) {
-  if (!api.url) return sendError(400, "Не задан адрес API (вкладка «Подключение»)");
-  if (api.needsKey && !api.key) return sendError(400, `Не задан ключ API для ${api.title} (вкладка «Подключение»)`);
+  if (!api.url) return sendError(400, "Не задан адрес API (вкладка «Модель»)");
+  if (api.needsKey && !api.key) return sendError(400, `Не задан ключ API для ${api.title} (вкладка «Модель»)`);
   const url = new URL(`${api.url}/chat/completions`);
   const data = adaptBody(api, body);
+  if (api.id === "gigachat") {
+    let parsed;
+    try { parsed = JSON.parse(data); } catch { return sendError(400, "Повреждённый JSON"); }
+    return proxyGigaChat(api, res, parsed, sendError);
+  }
   // http.request вместо fetch: у fetch есть 5-минутный таймаут, а локальная модель может думать дольше.
   const upstream = transport(url).request(url, {
     method: "POST",
@@ -135,6 +144,7 @@ export async function listModels(api) {
   if (!api.url) return fail("Не задан адрес API");
   if (api.needsKey && !api.key) return fail(`Не задан ключ API для ${api.title}`);
   try {
+    if (api.id === "gigachat") return { ok: true, provider: api.id, title: api.title, models: await gigaModels(api), error: null };
     const auth = api.id === "claude" ? { "x-api-key": api.key, "anthropic-version": "2023-06-01" } : headers(api);
     const response = await fetch(`${api.url}/models${api.id === "claude" ? "?limit=100" : ""}`, { headers: auth, signal: AbortSignal.timeout(15000) });
     const data = await response.json().catch(() => ({}));

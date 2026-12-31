@@ -6,3 +6,5 @@ data/saves/*
 public/assets/avatars/npcs/*.png
 *.tmp
 node_modules/
+certs/*
+!certs/README.txt
