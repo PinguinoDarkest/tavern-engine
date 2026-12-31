@@ -3,7 +3,8 @@
 
 import { addNpc, findCharacter } from "./character-registry.js";
 import { fitHistory } from "./budget.js";
-import { npcState } from "./pipeline/world.js";
+import { npcState, presentNpcs, commitMemories, turnRecord, witnessesOf } from "./pipeline/world.js";
+import { guardTurn, discardTurn } from "./turn-guard.js";
 import { ToolError, rollDice, rollCheck, getHealth, applyDamage, heal, describeTime, advanceTime, randomDie, statusText } from "./game-tools.js";
 import { buildSystemPrompt, substitute, withReminder } from "./prompt.js";
 
@@ -284,7 +285,7 @@ export function buildApiMessages(state, { current } = {}) {
   };
   push("system", buildSystemPrompt(state));
   for (const message of state.messages) {
-    if (message === current) continue;
+    if (message === current || (message.discarded && message.turnId !== current?.turnId)) continue;
     if (message.role === "user") {
       push("user", isStop(message.content) ? STOP_NOTE : playerTurn(substitute(message.content, state.characters), state.characters));
     }
@@ -327,6 +328,23 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
   let finalRound = false;
   let live = { content: "", reasoning: "" };
   if (turn) setTurnStatus(state, turn, "generating");
+  const userText = [...state.messages].reverse().find((m) => m.role === "user" && m.turnId === item.turnId)?.content ?? "";
+  const startIds = presentNpcs(state).map((c) => c.id);
+  const guard = guardTurn(state, userText, toolOptions?.rng);
+  delete item.events;
+  // Память NPC: сообщение игрока слышали те, кто был в начале хода, ответ — кто остался в конце.
+  const commit = () => {
+    const events = [
+      { text: `Игрок: ${clip(userText)}`, ids: startIds, player: true },
+      { text: `Мастер: ${clip(texts.join(" "))}`, ids: presentNpcs(state).map((c) => c.id) }
+    ];
+    commitMemories(state, events);
+    item.events = events.map(({ text, ids }) => ({ text, ids }));
+    item.presentIds = witnessesOf(events);
+    const at = describeTime(state.game.timeMinutes);
+    item.record = turnRecord(events, { player: userText, time: `Сейчас: день ${at.day}, ${at.time}.` });
+    guard.commit();
+  };
   // статус меняется до последней перерисовки, чтобы интерфейс сразу видел итог
   const finish = (status) => { if (turn) setTurnStatus(state, turn, status); };
 
@@ -375,6 +393,7 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
         }
         addText(reply.content);
         item.apiTurns.push({ role: "assistant", content: forModel(reply.content) });
+        commit();
         finish("completed");
         return refresh();
       }
@@ -386,6 +405,7 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
         if (!found.before.trim() && !texts.length) {
           throw new Error("Лимит вызовов исчерпан, а модель так и не дала текстового ответа.");
         }
+        commit();
         finish("completed");
         return refresh();
       }
@@ -393,7 +413,7 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
 
       const results = [];
       for (const call of found.calls.slice(0, maxCalls - used)) {
-        const result = executeTool(state, call, { ...toolOptions, turnId: turn?.id });
+        const result = executeTool(state, call, { ...toolOptions, rng: guard.rng, turnId: turn?.id });
         used++;
         results.push(result);
         item.blocks.push({ type: "tool_result", tool: result.tool, content: summarize(result), ok: result.ok });
@@ -407,19 +427,21 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
       refresh();
     }
   } catch (error) {
-    // Сохраняем то, что уже пришло: выполненные инструменты изменили состояние.
+    // То, что уже пришло, остаётся на экране, но ход не применяется.
     const partial = error.partial?.content ?? live.content;
     const text = enabled ? visibleWhileStreaming(partial) : partial;
     addText(text);
     if (text.trim()) item.apiTurns.push({ role: "assistant", content: forModel(text) });
     live = { content: "", reasoning: error.partial?.reasoning ?? live.reasoning };
     finish(error.name === "AbortError" || error.interrupted ? "interrupted" : "error");
-    const done = item.blocks.filter((b) => b.type === "tool_result").length;
-    if (done) item.notices.push(`Выполнено инструментов до сбоя: ${done}. Изменения сохранены и не повторяются.`);
+    item.notices.push(guard.fail(error));
+    discardTurn(state, item);
     refresh();
     throw error;
   }
 }
+
+const clip = (text, max = 300) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /** Склеивает соседние реплики одной роли (история + текущий ход). */
 function mergeTurns(turns) {

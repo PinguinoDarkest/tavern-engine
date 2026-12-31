@@ -7,6 +7,8 @@ import { normalizeNpcs } from "./pipeline/world.js";
 import { normalizeNotes } from "./pipeline/notes.js";
 import { ROLES } from "./pipeline/roles.js";
 import { TEST_SCENE } from "./test-scene.js";
+import { restoreWorld } from "./undo.js";
+import { discardTurn } from "./turn-guard.js";
 import { TURN_STATUSES, addMissingTurns, attachMessage, currentTurnNumber } from "./turns.js";
 
 export const SCHEMA_VERSION = 5;
@@ -203,6 +205,8 @@ export function normalizeState(saved) {
   state.journal = (Array.isArray(saved.journal) ? saved.journal : [])
     .filter((e) => isObject(e) && isString(e.tool) && (e.ok ? isObject(e.result) : true)).slice(-JOURNAL_LIMIT);
   if (!isObject(state.undo) || !isString(state.undo.turnId) || !isObject(state.undo.data) || !Array.isArray(state.undo.noted)) delete state.undo;
+  if (isObject(saved.replay) && isString(saved.replay.text) && isObject(saved.replay.rolls)) state.replay = saved.replay;
+  else delete state.replay;
   state.foldBackground = saved.foldBackground !== false;
   state.model = isString(saved.model) ? saved.model : "";
   state.messages = normalizeMessages(saved.messages);
@@ -213,6 +217,11 @@ export function normalizeState(saved) {
   for (const message of state.messages) {
     if (message.pending) { // страницу перезагрузили во время генерации
       delete message.pending;
+      // незаконченный ход не применяется: мир возвращается к снимку перед ним
+      if (message.turnId && state.undo?.turnId === message.turnId) {
+        restoreWorld(state, state.undo.data);
+        discardTurn(state, message);
+      }
       message.notices = [...(message.notices ?? []), "Генерация прервана перезагрузкой страницы"];
     }
   }

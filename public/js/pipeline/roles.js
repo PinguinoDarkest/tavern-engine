@@ -41,7 +41,7 @@ target_id: whom or what the action is aimed at, or "none".
 needs_check: true only if an attempted action is uncertain and failure matters. Talking, looking around, walking, ordinary chores: false.
 If needs_check is false, auto says whether it simply works (success) or is impossible (failure).
 harm: damage this attempt could do to the target (none for harmless actions).
-hidden: true only if the player tries to do it unnoticed.
+hidden: true only if the player tries to do it unnoticed, or whispers. For a whisper set target_id to the one who should hear it.
 ${JSON_ONLY}`,
 
   director: `You direct the NPCs of a tabletop scene. Decide who reacts to the event, in what order, and give each a short task in Russian.

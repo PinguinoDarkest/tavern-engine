@@ -73,7 +73,7 @@ export function applyNoteOps(state, ops, { shown, turns }) {
   const done = [];
   for (const op of ops.slice(0, LIMITS.perRun)) {
     const turn = turns[op.turn - 1];
-    const audience = !turn || turn.unnoticed ? [MASTER] : [GENERAL, MASTER, ...turn.present];
+    const audience = !turn || turn.unnoticed ? [MASTER] : [...(turn.private ? [] : [GENERAL]), MASTER, ...turn.present];
     const owners = [...new Set(op.owners.filter((o) => audience.includes(o)))];
     const old = shown.has(op.id) ? state.notes.find((n) => n.id === op.id) : null;
     const allSaw = old && old.owners.every((o) => audience.includes(o));

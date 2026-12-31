@@ -54,20 +54,17 @@ test("ошибка и остановка не увеличивают номер"
   assert.deepEqual([good.turn.number, good.turn.id, state.currentTurn], [1, "turn_0003", 2]);
 });
 
-test("прерванный ход с инструментами: восстановление без повторного выполнения", async () => {
+test("прерванный ход с инструментами: изменения не применяются ни сразу, ни после загрузки", async () => {
   const state = createState();
   const { turn, item } = await play(state, "раз", `${dmg}`, abort());
   assert.equal(turn.status, "interrupted");
-  assert.match(item.notices.join(), /Выполнено инструментов до сбоя: 1/);
+  assert.match(item.notices.join(), /Ход не применён/);
   const memory = store();
   saveState(state, memory);
   const again = loadState(memory);
-  assert.deepEqual([again.game.entities[0].hp, again.journal.length, again.turns[0].status, again.currentTurn], [15, 1, "interrupted", 1]);
+  assert.deepEqual([again.game.entities[0].hp, again.journal.length, again.turns[0].status, again.currentTurn], [20, 0, "interrupted", 1]);
   assert.deepEqual(loadState(memory).turns, again.turns);
-  const api = buildApiMessages(again);
-  assert.equal(api.slice(1).filter((m) => m.content.includes('"tool_result"')).length, 1);
-  assert.match(api.at(-1).content, /не повторяй/);
-  assert.equal(again.game.entities[0].hp, 15);
+  assert.equal(buildApiMessages(again).length, 1); // только системный промпт: ход не состоялся
 });
 
 test("перезапуск во время генерации не завершает ход", () => {

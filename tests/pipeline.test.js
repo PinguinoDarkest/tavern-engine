@@ -117,7 +117,7 @@ test("9. NPC знает только своё: чужие секреты и пр
   const { calls } = await play("Здравствуйте.", {}, { state });
   const [agata, zizi] = ["Агата Крум", "Зизи Шмыг"].map((name) => calls.find((c) => c.role === "actor" && c.user.includes(`Имя: ${name}`)).user);
   assert.match(agata, /окорок/);
-  assert.match(agata, /Игрок: Агата, я прячу монету/);
+  assert.match(agata, /Гильдан прячет монету/);
   assert.doesNotMatch(zizi, /окорок|монету/);
   assert.match(zizi, /дракона/);
   assert.equal(sceneKnowledge(state.systemPrompt, "Зизи Шмыг").length, 1);
@@ -200,13 +200,15 @@ test("14. лимит запросов не превышается, наррат�
   assert.ok(item.notices.some((n) => n.includes("Лимит запросов")));
 });
 
-test("15. отмена: ход прерван, уже сделанные броски сохранены", async () => {
+test("15. отмена: ход прерван, мир откатывается, следующий бросок новый", async () => {
   const abort = () => { throw Object.assign(new Error("stop"), { name: "AbortError" }); };
   const { item, turn, state, error } = await play("Бью манекен.", { ...claim({ needs_check: true, target_id: "dummy", harm: "light" }), director: abort }, { die: 15 });
   assert.equal(error.name, "AbortError");
   assert.equal(turn.status, "interrupted");
   assert.equal(rolls(item).length, 3);
-  assert.ok(state.game.entities.find((e) => e.id === "dummy").hp < 10);
+  assert.equal(state.game.entities.find((e) => e.id === "dummy").hp, 10);
+  assert.equal(state.journal.length, 0);
+  assert.equal(state.replay, undefined);
 });
 
 test("16. сохранение и загрузка: настройки ролей, память, состав сцены, этапы; сохранение 0.4 открывается", async () => {
@@ -430,7 +432,8 @@ test("мастер: сюжет сохраняется, событие и вхо�
   // новенький не получает того, что было до его прихода
   const newcomer = run.calls.filter((c) => c.role === "actor").find((c) => c.user.includes("Ты только что появился"));
   assert.doesNotMatch(newcomer.user, /подходит к очагу/);
-  assert.ok(!run.item.presentIds.includes(free));
+  assert.ok(run.item.presentIds.includes(free));
+  assert.ok(!run.item.events[0].ids.includes(free)); // действие игрока случилось до его прихода
   assert.equal(normalizeState(JSON.parse(JSON.stringify(state))).plot, "Скоро придёт гонец.");
 });
 

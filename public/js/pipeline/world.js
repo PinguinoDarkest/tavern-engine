@@ -59,6 +59,39 @@ export function remember(state, ids, memory) {
   }
 }
 
+// Событие хода: { text, ids — кто видел или слышал, private — шёпот, hidden — никто не заметил, self — личное }.
+export const witnessesOf = (events) => [...new Set(events.flatMap((e) => e.ids))];
+const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/** Каждый NPC запоминает только те события хода, свидетелем которых был. */
+export function commitMemories(state, events) {
+  for (const id of witnessesOf(events)) {
+    remember(state, [id], cut(events.filter((e) => e.ids.includes(id)).map((e) => e.text).join(" "), 600));
+  }
+}
+
+/**
+ * Запись хода для летописца. parts — куски с разным составом свидетелей:
+ * заметку о факте могут получить только те, кто видел именно этот кусок.
+ */
+export function turnRecord(events, { player, time }) {
+  const parts = [];
+  let key;
+  for (const e of events) {
+    if (e.self) continue;
+    const next = JSON.stringify([[...e.ids].sort(), Boolean(e.private), Boolean(e.hidden)]);
+    if (next !== key) parts.push({ player: "—", facts: "", present: e.ids, private: Boolean(e.private), unnoticed: Boolean(e.hidden), time });
+    key = next;
+    const part = parts.at(-1);
+    if (e.player) part.player = cut(player, 600);
+    part.facts = cut([part.facts, e.text].filter(Boolean).join("\n"), 1500);
+  }
+  return {
+    player: cut(player, 600), facts: cut(parts.map((p) => p.facts).join("\n"), 1500),
+    present: witnessesOf(events), unnoticed: events.some((e) => e.hidden), time, parts
+  };
+}
+
 export function normalizeNpcs(saved) {
   const out = {};
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return out;

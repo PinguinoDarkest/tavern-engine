@@ -603,6 +603,7 @@ $("clear-chat").addEventListener("click", () => {
   state.plot = "";
   state.current = "";
   delete state.undo;
+  delete state.replay;
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
   persist();
   renderHistory();
@@ -620,6 +621,7 @@ $("new-session").addEventListener("click", () => {
   state.plot = "";
   state.current = "";
   delete state.undo;
+  delete state.replay;
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
   syncSettings();
   renderHistory();

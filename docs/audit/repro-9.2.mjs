@@ -109,7 +109,7 @@ const report = (id, title, bad, detail = "") => console.log(`${bad ? "ПОДТВ
   const s = fresh();
   npcState(s, ZIZI).present = false;
   const r = await play(s, "Молча смотрю в окно.");
-  report("D9", "единственный NPC вызывается на любое действие игрока без обращения", r.calls.some((c) => c.role === "actor"));
+  report("D9", "неадресованному NPC не разрешено промолчать", r.calls.some((c) => c.role === "actor" && !c.user.includes("Реагировать не обязательно")));
 }
 { // D10
   const s = fresh();

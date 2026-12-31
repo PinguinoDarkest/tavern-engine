@@ -93,7 +93,8 @@ test("цикл: урон меняет здоровье, следующий хо�
 test("лимит: бесконечные вызовы останавливаются на пяти", async () => {
   const count = mock.log.requests.length;
   const { state, item, error } = await turn("сценарий:вечный");
-  assert.equal(state.journal.length, 5);
+  assert.equal(item.blocks.filter((b) => b.type === "tool_result").length, 5);
+  assert.equal(state.journal.length, 0); // неудачный ход не применяется
   assert.equal(mock.log.requests.length - count, 6);
   assert.match(item.notices.join(), /исчерпания лимита/);
   assert.match(error.message, /Лимит/);

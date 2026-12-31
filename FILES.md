@@ -16,6 +16,7 @@
 - public/js/dialogue-parser.js
 - public/js/dialogue-renderer.js
 - public/js/markdown.js
+- public/js/turn-guard.js — ход как транзакция: откат при сбое, сохранённые броски
 - public/js/turns.js
 - tests/dialogue.test.js
 - tests/turns.test.js
