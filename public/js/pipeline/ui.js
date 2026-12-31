@@ -4,7 +4,7 @@ import { element } from "../dialogue-renderer.js";
 import { findCharacter } from "../character-registry.js";
 import { ROLES } from "./roles.js";
 import { npcState, STATE_FIELDS } from "./world.js";
-import { GENERAL, MASTER, LIMITS as NOTES, byPriority, addNote } from "./notes.js";
+import { GENERAL, MASTER, LIMITS as NOTES, byPriority, addNote, isShared } from "./notes.js";
 
 const DOTS = 4;
 const STAGE_KEEP = 10;
@@ -94,9 +94,9 @@ export function renderRoles(container, state, models, changed) {
     check("Фоновая жизнь: разговоры, песни, посетители (+1 запрос)", settings.background, (v) => { settings.background = v; changed(); }),
     check("Проверка повествования моделью (+1 запрос)", settings.verifier, (v) => { settings.verifier = v; changed(); }),
     numberField("Ждать ответ модели, секунд", settings.limits.timeoutSec, { min: 30, max: 1800 }, (v) => { settings.limits.timeoutSec = v; changed(); }),
-    numberField("Лимит запросов за ход", settings.limits.llmCalls, { min: 3, max: 20 }, (v) => { settings.limits.llmCalls = v; changed(); }),
-    numberField("Реакций NPC за ход", settings.limits.actors, { min: 1, max: 6 }, (v) => { settings.limits.actors = v; changed(); }),
-    numberField("Дополнительных реакций по обращению", settings.limits.extraReactions, { min: 0, max: 3 }, (v) => { settings.limits.extraReactions = v; changed(); }),
+    numberField("Предохранитель: запросов за ход", settings.limits.llmCalls, { min: 3, max: 20 }, (v) => { settings.limits.llmCalls = v; changed(); }),
+    numberField("Первичных реакций NPC за ход", settings.limits.actors, { min: 1, max: 6 }, (v) => { settings.limits.actors = v; changed(); }),
+    numberField("Глубина цепочки ответов между NPC", settings.limits.replyDepth, { min: 0, max: 4 }, (v) => { settings.limits.replyDepth = v; changed(); }),
     numberField("Повторов при ошибке формата", settings.limits.retries, { min: 0, max: 2 }, (v) => { settings.limits.retries = v; changed(); })
   ];
   for (const [name, def] of Object.entries(ROLES)) {
@@ -125,6 +125,23 @@ export function renderRoles(container, state, models, changed) {
 }
 
 /** Изменяемые данные NPC: видно, что накопилось за игру, и можно поправить. */
+/** Личные заметки одного NPC: то, что знает он, но не все. */
+export function npcNotes(state, id, changed) {
+  const notes = byPriority(state.notes.filter((n) => n.owners.includes(id)));
+  if (!notes.length) return [];
+  const list = element("ul", "scene-notes");
+  for (const note of notes) {
+    const item = element("li");
+    const remove = element("button", "button button-quiet", "✕");
+    remove.type = "button";
+    remove.title = "Удалить заметку";
+    remove.addEventListener("click", () => { state.notes.splice(state.notes.indexOf(note), 1); item.remove(); changed(); });
+    item.append(element("b", "", String(note.priority)), ` ${note.text} `, remove);
+    list.append(item);
+  }
+  return [element("h4", "", "Заметки"), list];
+}
+
 export function stateEditor(state, id, data, changed) {
   const box = element("details", "role");
   box.append(element("summary", "", "Состояние и отношения"));
@@ -163,7 +180,12 @@ export function renderPlot(container, state, changed) {
   area.addEventListener("change", () => { state.plot = area.value.trim(); changed(); });
   plot.append(element("summary", "", "Сюжет мастера (спойлеры)"), area);
   plot.open = container.querySelector("details")?.open ?? false;
-  container.replaceChildren(plot);
+  const now = element("textarea");
+  Object.assign(now, { rows: 4, maxLength: 700, value: state.current, placeholder: "Пока действует стартовая сцена из вкладки «Промпт». Дальше это поле ведёт мастер." });
+  now.addEventListener("change", () => { state.current = now.value.trim(); changed(); });
+  const field = element("div", "field");
+  field.append(element("label", "", "Что происходит сейчас"), now);
+  container.replaceChildren(field, plot);
 }
 
 const ownerName = (state, id) => ({ [GENERAL]: "все", [MASTER]: "только мастер" })[id] ?? findCharacter(state.characters, id)?.name ?? id;
@@ -200,7 +222,7 @@ export function renderNotes(container, state, changed) {
   });
 
   const list = element("ol", "journal");
-  for (const note of byPriority(state.notes)) {
+  for (const note of byPriority(state.notes.filter(isShared))) {
     const item = element("li");
     const level = element("input", "note-priority");
     Object.assign(level, { type: "number", min: 1, max: 10, value: note.priority, title: "Важность" });
@@ -213,5 +235,5 @@ export function renderNotes(container, state, changed) {
     item.append(element("div", "", note.text), row);
     list.append(item);
   }
-  container.replaceChildren(pickField, form, list);
+  container.replaceChildren(pickField, form, list, element("p", "muted", "Личные заметки NPC — в окне этого персонажа (панель сцены или картотека)."));
 }

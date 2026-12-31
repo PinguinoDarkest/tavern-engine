@@ -39,7 +39,8 @@ A call is one line alone (no \`\`\`, no quotes, nothing else on it), then stop:
 The engine answers with "tool_result"; continue from it. Max ${ctx.maxCalls} calls per reply.
 roll_dice(formula: "1d20","2d6-2","2d20kh1" advantage,"2d20kl1" disadvantage; reason?)
 roll_check(dc; modifier or score (bonus=score-10); characteristic?, actor?, mode?: normal|advantage|disadvantage; reason?)
-apply_damage(target, amount, reason?) · heal(target, amount, reason?) · get_health(target) · get_time() · advance_time(minutes?, hours?, reason?)` : `## Mechanics
+apply_damage(target, amount, reason?) · heal(target, amount, reason?) · get_health(target) · get_time() · advance_time(minutes?, hours?, reason?)
+npc_enter(npc: id or name) · npc_leave(npc) — you decide who is in the room: call these whenever someone arrives or goes away, before narrating it.` : `## Mechanics
 Tools are off. Do not invent rolls or HP/time changes; if a check is needed, say so.`),
 
   OUTPUT: (ctx) => `## Format
@@ -64,14 +65,14 @@ function sceneState(state) {
   const player = state.game.entities.filter((e) => e.kind === "player");
   const objects = state.game.entities.filter((e) => e.kind === "object");
   const wounded = state.game.entities.filter((e) => e.kind === "npc");
-  const npcs = state.characters.filter((c) => c.type === "npc").map((c) => `- name="${c.name}" id="${c.id}"`);
+  const npcs = state.characters.filter((c) => c.type === "npc").map((c) => `- name="${c.name}" id="${c.id}" (${state.npcs?.[c.id]?.present ?? ["agata_krum", "zizi_shmyg"].includes(c.id) ? "here now" : "away"})`);
   return [
     "## State (from engine)",
     `Day ${now.day}, ${now.time}.`,
     player.length ? `Player character: ${player.map(health).join("; ")}.` : "",
     objects.length ? `Inanimate game objects (not characters):\n${objects.map((e) => `- ${health(e)}`).join("\n")}` : "",
     wounded.length ? `NPC health: ${wounded.map(health).join("; ")}.` : "",
-    `Known NPCs (the scene decides who is present):\n${npcs.join("\n") || "(none)"}`
+    `Known NPCs:\n${npcs.join("\n") || "(none)"}`
   ].filter(Boolean).join("\n");
 }
 
@@ -92,6 +93,7 @@ export function buildSystemPrompt(state) {
   const ctx = { tools: state.toolSettings.enabled, maxCalls: state.toolSettings.maxCalls };
   const rules = Object.values(MODULES).map((module) => module(ctx));
   const scene = state.systemPrompt.trim();
+  const started = state.messages.some((m) => m.role === "assistant" && m.content);
   const sheet = heroSheet(state, playerName(state.characters));
-  return substitute([...rules, scene && `## Scene\n${scene}`, sheet && `## Player character (use these modifiers in roll_check)\n${sheet}`, sceneState(state), "Reply in Russian."].filter(Boolean).join("\n\n"), state.characters);
+  return substitute([...rules, scene && `${started ? "## Opening scene (only how the story began; it has moved on since, do not replay it)" : "## Scene"}\n${scene}`, state.current && `## Now\n${state.current}`, sheet && `## Player character (use these modifiers in roll_check)\n${sheet}`, sceneState(state), "Reply in Russian."].filter(Boolean).join("\n\n"), state.characters);
 }

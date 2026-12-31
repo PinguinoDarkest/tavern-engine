@@ -5,7 +5,7 @@ import { describeTime, getHealth } from "./game-tools.js";
 import { statusText } from "./tool-handler.js";
 import { findCharacter } from "./character-registry.js";
 import { npcState, presentNpcs } from "./pipeline/world.js";
-import { byPriority } from "./pipeline/notes.js";
+import { byPriority, isShared } from "./pipeline/notes.js";
 import { portraitImage, registryName } from "./pipeline/card-editor.js";
 
 const NOTES_SHOWN = 5;
@@ -67,13 +67,14 @@ export function renderScene(container, { state, openNpc, openCatalog, openNotes,
   const rolls = lastRolls(state.messages).map((block) => element("div", `tool-line${block.ok ? "" : " failed"}`, block.content));
 
   const notes = element("ul", "scene-notes");
-  for (const note of byPriority(state.notes).slice(0, NOTES_SHOWN)) {
+  const shared = state.notes.filter(isShared);
+  for (const note of byPriority(shared).slice(0, NOTES_SHOWN)) {
     const item = element("li");
     item.append(element("b", "", String(note.priority)), ` ${note.text}`);
     notes.append(item);
   }
   if (!notes.childElementCount) notes.append(element("li", "muted", "Пока пусто"));
-  const more = element("button", "button button-quiet full-width", `Все заметки (${state.notes.length})`);
+  const more = element("button", "button button-quiet full-width", `Все заметки (${shared.length})`);
   more.type = "button";
   more.addEventListener("click", openNotes);
 

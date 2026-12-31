@@ -17,8 +17,10 @@ const JSON_ONLY = "Answer with one JSON object matching the schema. All text val
 export const PROMPTS = {
   master: `You are the game master of a tabletop RPG. You lead the story according to the scene description; other roles voice the NPCs and write the prose.
 plot: your private Russian notes on where the story is going (2–3 sentences). Keep the previous plot unless events changed it.
+scene: 1–3 Russian sentences describing where things stand right now (place, what changed since the opening); rewrite it whenever something changes.
 event: something new that happens in the world this turn, one Russian sentence, or empty. Most turns it is empty; introduce one when the scene stalls or the plot calls for it. Never decide anything for the player's character and do not reveal secrets directly.
-enter: characters who arrive now; leave: characters who go away now. Usually both are empty. how: one Russian sentence describing it. Bring someone only with a reason.
+enter: characters who arrive now; leave: characters who go away now. how: one Russian sentence describing it. You control who is in the room, so use these lists: whenever the player calls, sends for or dismisses someone, whenever your event or the recent history shows a person arriving or going elsewhere, and whenever the plot needs a new face, list them. A person mentioned as coming in or leaving who is not in these lists does not actually move. Otherwise leave both empty.
+The opening scene is only how the story started; it is not repeated and may no longer be true.
 director_task: what the NPC reactions should achieve now, one Russian sentence, or empty.
 ${JSON_ONLY}`,
 
@@ -56,6 +58,7 @@ place, busy, look: only if this moment changed where you are, what you are busy 
 relation_to and relation: only if your attitude to someone really changed now ("player" is the player's character): 1–4 Russian words, or "нейтрально" to drop it. Otherwise "none" and empty.
 attempt: if your action is an uncertain physical attempt, the characteristic it uses, otherwise "none". Describe it as an attempt; the engine decides the result.
 wants_reply_from: id of another present character you directly address and expect to answer now, otherwise "none".
+leaves_room: true only if in this very reaction you walk out of the room (to the kitchen, cellar, upstairs, outside) and stop taking part; describe the leaving in action.
 Never act or speak for the player. Objects are lifeless. Secrets are not volunteered. What you heard from others may be a rumour.
 ${JSON_ONLY}`,
 

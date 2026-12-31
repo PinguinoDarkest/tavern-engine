@@ -13,10 +13,11 @@ import { runPipeline } from "./pipeline/pipeline.js";
 import { renderScene } from "./scene-panel.js";
 import { takeSnapshot, canUndo, undoTurn } from "./undo.js";
 import { connectionPanel } from "./connection.js";
-import { stageIndicator, stagesView, trimStages, renderRoles, renderCast, renderPlot, renderNotes, stateEditor } from "./pipeline/ui.js";
+import { stageIndicator, stagesView, trimStages, renderRoles, renderCast, renderPlot, renderNotes, stateEditor, npcNotes } from "./pipeline/ui.js";
 import { cardCatalog, setPresent, portraitImage } from "./pipeline/card-editor.js";
 import { resetNpcs, npcState, cardFor } from "./pipeline/world.js";
 import { applyHero } from "./hero.js";
+import { distributeTokens } from "./budget.js";
 import { heroDialog } from "./hero-ui.js";
 import { mergeCards } from "./pipeline/cards.js";
 
@@ -284,7 +285,7 @@ function openNpc(id) {
     }),
     button("Закрыть", () => dialog.close())
   );
-  dialog.replaceChildren(head, ...block("Характер", card.persona), ...block("Что помнит", data.memories.join("\n")), editor, actions);
+  dialog.replaceChildren(head, ...block("Характер", card.persona), ...block("Что помнит", data.memories.join("\n")), ...npcNotes(state, id, () => { persist(); renderNotesTab(); renderPanel(); }), editor, actions);
   dialog.showModal();
 }
 function renderPanel() {
@@ -398,13 +399,14 @@ function renderSettings() {
   renderRoles($("roles"), state, models, persist);
   const pipeline = state.pipeline.enabled;
   $("mode").value = pipeline ? "pipeline" : "mono";
+  $("context-size").value = state.pipeline.context || 0;
   $("mono-settings").hidden = pipeline;
   $("roles-fieldset").hidden = !pipeline;
 }
 function setBusy(busy) {
   $("send-button").disabled = busy;
   $("stop-generation").disabled = !busy;
-  for (const id of ["mode", "plot-fieldset", "roles-fieldset", "notes-fieldset", "characters-fieldset", "new-session", "clear-chat", "clear-journal", "tools-enabled", "max-calls"]) $(id).disabled = busy;
+  for (const id of ["mode", "context-size", "plot-fieldset", "roles-fieldset", "notes-fieldset", "characters-fieldset", "new-session", "clear-chat", "clear-journal", "tools-enabled", "max-calls"]) $(id).disabled = busy;
 }
 function fillModels() {
   const filter = $("model-filter").value.trim().toLowerCase();
@@ -493,6 +495,9 @@ async function sendMessage(text) {
       });
     } else await runTurn({
       state, item, turn,
+      toolOptions: {
+        findCard: (key) => canon.cards.find((c) => c.id.toLowerCase() === key || c.name.toLowerCase() === key || c.name.toLowerCase().split(" ")[0] === key)
+      },
       request: (messages, onUpdate) => requestCompletion({
         messages, model, signal, onUpdate,
         temperature: Number(state.temperature),
@@ -596,6 +601,7 @@ $("clear-chat").addEventListener("click", () => {
   state.currentTurn = 1;
   resetNpcs(state);
   state.plot = "";
+  state.current = "";
   delete state.undo;
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
   persist();
@@ -612,6 +618,7 @@ $("new-session").addEventListener("click", () => {
   resetNpcs(state);
   applyHero(state, findCharacter(state.characters, "player").name);
   state.plot = "";
+  state.current = "";
   delete state.undo;
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
   syncSettings();
@@ -650,6 +657,13 @@ function collapseSidebar(collapsed) {
 $("collapse-sidebar").addEventListener("click", () => collapseSidebar(true));
 $("expand-sidebar").addEventListener("click", () => collapseSidebar(false));
 
+$("context-size").addEventListener("change", () => {
+  if (Number($("context-size").value) > 0) $("context-size").value = distributeTokens(state, $("context-size").value);
+  else state.pipeline.context = 0;
+  syncSettings();
+  renderSettings();
+  persist();
+});
 $("mode").addEventListener("change", () => {
   state.pipeline.enabled = $("mode").value === "pipeline";
   renderSettings();

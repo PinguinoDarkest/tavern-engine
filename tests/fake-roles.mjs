@@ -18,9 +18,9 @@ export const beatsOf = (schema) => schema.properties.blocks.items.properties.bea
 export const defaults = {
   interpreter: () => ({ kind: "action", summary: "Гильдан подходит к очагу.", target_id: "none", needs_check: false, characteristic: "Сила", difficulty: "средне", auto: "success", harm: "none", hidden: false }),
   director: (call) => ({ reactions: call.schema.properties.reactions.items.properties.npc_id.enum.map((id) => ({ npc_id: id, order: 1, task: "видит это" })) }),
-  actor: () => ({ action: "Вытирает руки о фартук.", speech: "Чего надо?", mood: "хмурая", place: "", busy: "", look: "", relation_to: "none", relation: "", attempt: "none", attempt_harms_player: false, wants_reply_from: "none" }),
+  actor: () => ({ action: "Вытирает руки о фартук.", speech: "Чего надо?", mood: "хмурая", place: "", busy: "", look: "", relation_to: "none", relation: "", attempt: "none", attempt_harms_player: false, wants_reply_from: "none", leaves_room: false }),
   background: () => ({ events: [{ who: "crowd", action: "Посетители гремят кружками.", song: false, speech: "" }] }),
-  master: () => ({ plot: "Окорок ищут.", event: "", enter: [], leave: [], director_task: "" }),
+  master: () => ({ plot: "Окорок ищут.", scene: "", event: "", enter: [], leave: [], director_task: "" }),
   answer: () => ({ answer: "Да, стол у окна свободен." }),
   narrator: (call) => ({ blocks: beatsOf(call.schema).map((beat) => ({ beat, text: `Описание происходящего номер ${beatsOf(call.schema).indexOf(beat) + 1}.` })) }),
   verifier: () => ({ problems: [] }),

@@ -170,9 +170,15 @@ export function cardCatalog(dialog, { state, store, changed, upload, busy }) {
     if (!card) { view.replaceChildren(element("p", "muted", "Выберите персонажа слева.")); return; }
     const present = Boolean(state.npcs[card.id]?.present && findCharacter(state.characters, card.id));
     const header = element("div", "card-header");
-    const title = element("div");
-    title.append(element("h4", "", card.name), element("p", "muted", [card.race, card.age && `возраст: ${card.age}`].filter(Boolean).join(" · ")), element("p", "", card.job ?? ""));
-    header.append(portraitImage(card.id, version(card.id), "card-face"), title);
+    const title = element("div", "card-main");
+    const facts = element("dl", "card-facts");
+    for (const [key, label] of CARD_FIELDS.slice(1, 5)) {
+      const cell = element("div", key === "job" ? "wide" : "");
+      cell.append(element("dt", "", label), element("dd", "", card[key] || "—"));
+      facts.append(cell);
+    }
+    title.append(element("h4", "", card.name), facts);
+    header.append(portraitImage(card.id, version(card.id), "card-face large"), title);
     const actions = element("div", "card-actions");
     const toggle = button(present ? "Убрать из сцены" : "Добавить в сцену", () => {
       if (busy()) { status.textContent = "Дождитесь конца хода"; return; }
@@ -184,7 +190,7 @@ export function cardCatalog(dialog, { state, store, changed, upload, busy }) {
       button("Изменить", () => { editing = true; drawView(); }),
       button("Портрет…", () => upload(card.id)),
       button("Экспорт", () => exportCards([card], `${card.id}.json`)));
-    const sections = CARD_FIELDS.filter(([key]) => !["name", "race", "age", "job"].includes(key) && card[key]).map(([key, label]) => {
+    const sections = CARD_FIELDS.filter(([key]) => !["name", "gender", "race", "age", "job"].includes(key) && card[key]).map(([key, label]) => {
       const node = element("details", "card-section");
       node.open = !["notes", "background"].includes(key);
       node.append(element("summary", "", key === "notes" ? `${label} (спойлеры)` : label.replace(/ \(.*\)$/, "")), element("p", "", card[key]));
@@ -196,6 +202,10 @@ export function cardCatalog(dialog, { state, store, changed, upload, busy }) {
   function drawForm(card) {
     const form = element("form", "card-form");
     const inputs = {};
+    const main = element("div", "card-main card-grid");
+    const head = element("div", "card-header");
+    head.append(portraitImage(card?.id ?? "", card && version(card.id), "card-face large"), main);
+    form.append(head);
     for (const [key, title, rows] of CARD_FIELDS) {
       const field = element("div", "field");
       const input = element(rows === 1 ? "input" : "textarea");
@@ -205,7 +215,8 @@ export function cardCatalog(dialog, { state, store, changed, upload, busy }) {
       input.value = card?.[key] ?? "";
       inputs[key] = input;
       field.append(element("label", "", title), input);
-      form.append(field);
+      if (rows === 1) { if (key === "name" || key === "job") field.classList.add("wide"); main.append(field); }
+      else form.append(field);
     }
     const color = element("input");
     color.type = "color";

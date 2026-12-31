@@ -25,6 +25,7 @@ export function normalizeNotes(saved) {
 }
 
 /** Важные сверху, при равенстве — новые. */
+export const isShared = (note) => note.owners.some((o) => o === GENERAL || o === MASTER);
 export const byPriority = (notes) => [...notes].sort((a, b) => b.priority - a.priority || b.seq - a.seq);
 
 /**

@@ -251,3 +251,15 @@ dialog img { display:block; border-radius:8px; }
 .hero-tools .hero-field { width:120px; }
 [hidden] { display:none !important; }
 @media (max-width:560px) { .hero-head { grid-template-columns:1fr; } .hero-face { align-items:center; } .hero-portrait { width:120px; height:120px; } }
+
+/* Карточка NPC: крупный портрет рядом с короткими полями */
+.card-face.large { width:240px; height:240px; flex:0 0 240px; }
+.card-main { flex:1; min-width:0; }
+.card-facts { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin:10px 0 0; }
+.card-facts .wide, .card-grid .wide { grid-column:1 / -1; }
+.card-facts dt { color:var(--muted); font:11px Arial,sans-serif; }
+.card-facts dd { margin:2px 0 0; font-size:14px; }
+.card-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; align-content:start; }
+.card-grid .field { margin:0; }
+@media (max-width:900px) { .card-face.large { width:120px; height:120px; flex-basis:120px; } }
+@media (max-width:560px) { .card-header { flex-wrap:wrap; } .card-face.large { width:160px; height:160px; flex-basis:160px; } .card-main { flex-basis:100%; } }

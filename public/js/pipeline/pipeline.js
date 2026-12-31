@@ -121,7 +121,9 @@ const masterNotes = (state) => compose(
 
 function situation(state) {
   const things = objects(state).map((e) => `${e.name} (id ${e.id}, неодушевлённый${e.dead ? ", разрушен" : ""})`);
-  return [clock(state), publicScene(substitute(state.systemPrompt, state.characters)), things.length && `Предметы: ${things.join("; ")}.`].filter(Boolean).join("\n");
+  const opening = publicScene(substitute(state.systemPrompt, state.characters));
+  const place = state.current ? `Завязка истории (с тех пор многое могло измениться): ${opening}\nСейчас происходит: ${state.current}` : opening;
+  return [clock(state), place, things.length && `Предметы: ${things.join("; ")}.`].filter(Boolean).join("\n");
 }
 
 const section = (title, body) => (body ? `## ${title}\n${body}` : "");
@@ -166,7 +168,8 @@ async function playActor(ctx, { npc, task, event, heard }) {
     speech: answer.speech.trim().replace(/^[—–-]\s*/, "").replace(/^["«](.*)["»]$/s, "$1"),
     attempt: answer.attempt,
     harmsPlayer: answer.attempt_harms_player,
-    wants: answer.wants_reply_from
+    wants: answer.wants_reply_from,
+    leaves: answer.leaves_room === true
   };
 }
 
@@ -179,6 +182,9 @@ export function namedNpc(text, present) {
   });
   return found.length === 1 ? found[0] : null;
 }
+
+/** Все из списка, чьё имя встречается в тексте. */
+export const mentioned = (text, list) => list.filter((c) => namedNpc(text ?? "", [c]));
 
 /** Режиссёр; если он не ответил как надо, реагирует тот, к кому обращались. */
 async function direct(ctx, { event, addressed, present, masterTask = "" }) {
@@ -224,13 +230,13 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map() 
   if (queue.length > limits.actors) item.notices.push(`Реакций больше лимита: сыграно ${limits.actors} из ${queue.length}`);
   queue.length = Math.min(queue.length, limits.actors);
 
-  let extra = 0;
   const heardBefore = [];
   let order = 0;
   for (let i = 0; i < queue.length; i++) {
     const reaction = queue[i];
     order = Math.max(order, reaction.order);
     const npc = present.find((c) => c.id === reaction.npc_id);
+    if (!npcState(state, npc.id).present) continue; // уже ушёл
     if (!caller.canSpend(1)) { item.notices.push(`Лимит запросов: не сыграно реакций — ${queue.length - i}`); break; }
     let result;
     try {
@@ -265,15 +271,22 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map() 
     heardBefore.push(beat);
     ctx.publish();
 
-    if (result.wants !== "none" && extra < limits.extraReactions && present.some((c) => c.id === result.wants)
-      && !queue.slice(i + 1).some((r) => r.npc_id === result.wants)) {
-      extra++;
-      queue.push({ npc_id: result.wants, order: order + 1, task: `К тебе обращается ${npc.name}` });
+    // NPC сам вышел из зала: в следующих репликах он уже не участвует
+    if (result.leaves && state.pipeline.masterMoves) {
+      npcState(state, npc.id).present = false;
+      remember(state, [npc.id], `${clock(state)} Ты ушёл из зала: ${action}`);
+    }
+    // ответ на обращение идёт сразу следом; глубина цепочки считается отдельно от первичных реакций
+    const depth = reaction.depth ?? 0;
+    const target = present.find((c) => c.id === result.wants && c.id !== npc.id);
+    if (target && depth < limits.replyDepth && npcState(state, target.id).present
+      && !queue.slice(i + 1).some((r) => r.npc_id === target.id)) {
+      queue.splice(i + 1, 0, { npc_id: target.id, order: order + 1, depth: depth + 1, task: `К тебе обращается ${npc.name}` });
     }
   }
 }
 
-const MAX_MOVES = 1; // не больше одного входа и одного выхода за ход
+const MAX_MOVES = 2; // не больше двух входов и двух выходов за ход
 
 /** Мастер игры: ведёт сюжет, создаёт события, вводит и выводит NPC, даёт задачу режиссёру. */
 async function runMaster(ctx, { event, addressed }) {
@@ -294,12 +307,14 @@ async function runMaster(ctx, { event, addressed }) {
       reserve: 2,
       schema: SCHEMAS.master({ absent, present: moves ? present.map((c) => c.id) : [] }),
       user: compose(
-        section("Сцена (всё, что знает мастер)", substitute(state.systemPrompt, state.characters)),
+        section("Стартовый сюжет и факты о месте (так всё начиналось)", substitute(state.systemPrompt, state.characters)),
         clock(state),
+        section("Что происходит сейчас", state.current),
         section("Твой сюжет", state.plot || "пока не придуман"),
         masterNotes(state),
         section("Сейчас в сцене", present.map((c) => `${c.name} (id ${c.id}): ${[shortCard(cardFor(canon, c)), ...stateLines(state, c.id)].join("; ")}`).join("\n") || "никого"),
         section("Можно ввести", absent.map(describe).join("\n")),
+        section("Игрок упоминает отсутствующих", mentioned(ctx.userText, absent.map((id) => ({ id, name: canon.cards.find((c) => c.id === id)?.name ?? known.get(id).name }))).map((c) => `${c.name} (id ${c.id})`).join(", ")),
         section("Недавно", recentHistory(state, item, 3)),
         section("Что сделал игрок", event)
       )
@@ -310,6 +325,7 @@ async function runMaster(ctx, { event, addressed }) {
     return { task: "", arrivals: new Map(), happened: "" };
   }
   state.plot = plan.plot.trim().slice(0, 1200) || state.plot;
+  state.current = plan.scene.trim().slice(0, 700) || state.current;
 
   const scene = (id, text) => beats.push({ id, lines: [], required: true, facts: text, plain: text });
   const happened = plan.event.trim();
@@ -524,7 +540,7 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
   const beats = [];
   const caller = createCaller({ state, item, request, onStage });
   const ctx = {
-    state, item, canon, caller, beats, hero, message: item,
+    state, item, canon, caller, beats, hero, message: item, userText,
     heroKnown: `персонаж игрока${heroLooks(state) ? ` (${heroLooks(state)})` : ""}; его имя и прошлое тебе известны только из сцены и твоей памяти`,
     toolOptions: { ...toolOptions, turnId: turn?.id },
     publish() { show(layout(beats, new Map())); }

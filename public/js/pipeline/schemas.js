@@ -26,6 +26,7 @@ export const SCHEMAS = {
   }),
   master: ({ absent, present }) => object({
     plot: str,
+    scene: str,
     event: str,
     enter: list(object({ npc_id: oneOf(["none", ...absent]), how: str })),
     leave: list(object({ npc_id: oneOf(["none", ...present]), how: str })),
@@ -42,7 +43,8 @@ export const SCHEMAS = {
     relation: str,
     attempt: oneOf(["none", ...CHARACTERISTICS]),
     attempt_harms_player: bool,
-    wants_reply_from: oneOf(["none", ...others])
+    wants_reply_from: oneOf(["none", ...others]),
+    leaves_room: bool
   }),
   background: ({ who }) => object({ events: list(object({ who: oneOf(["crowd", ...who]), action: str, song: bool, speech: str })) }),
   answer: () => object({ answer: str }),

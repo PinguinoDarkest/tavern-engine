@@ -56,7 +56,7 @@ export function normalizePipeline(saved) {
     limits: {
       llmCalls: number(limits.llmCalls, 10, 3, 20),
       actors: number(limits.actors, 3, 1, 6),
-      extraReactions: number(limits.extraReactions, 1, 0, 3),
+      replyDepth: number(limits.replyDepth ?? limits.extraReactions, 1, 0, 4),
       retries: number(limits.retries, 1, 0, 2),
       timeoutSec: number(limits.timeoutSec, 300, 1, 1800)
     }
@@ -80,6 +80,7 @@ export function createState() {
     notes: [],
     noteSeq: 0,
     plot: "",
+    current: "",
     hero: normalizeHero(),
     model: "",
     foldBackground: true,
@@ -197,6 +198,7 @@ export function normalizeState(saved) {
   state.notes = normalizeNotes(saved.notes);
   state.noteSeq = Number.isInteger(saved.noteSeq) ? saved.noteSeq : 0;
   state.hero = normalizeHero(saved.hero);
+  state.current = typeof saved.current === "string" ? saved.current.slice(0, 700) : "";
   state.plot = typeof saved.plot === "string" ? saved.plot.slice(0, 1200) : "";
   state.journal = (Array.isArray(saved.journal) ? saved.journal : [])
     .filter((e) => isObject(e) && isString(e.tool) && (e.ok ? isObject(e.result) : true)).slice(-JOURNAL_LIMIT);

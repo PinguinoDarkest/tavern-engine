@@ -1,6 +1,9 @@
 // Распознавание, проверка и выполнение команд модели; автоматический цикл.
 // Никакого eval: выполняются только функции из таблицы TOOLS.
 
+import { addNpc, findCharacter } from "./character-registry.js";
+import { fitHistory } from "./budget.js";
+import { npcState } from "./pipeline/world.js";
 import { ToolError, rollDice, rollCheck, getHealth, applyDamage, heal, describeTime, advanceTime, randomDie, statusText } from "./game-tools.js";
 import { buildSystemPrompt, substitute, withReminder } from "./prompt.js";
 
@@ -23,6 +26,21 @@ function entity(state, target) {
   return found;
 }
 
+/** Вывод NPC в сцену и из неё по id или имени; карточка из картотеки добавляется в реестр сама. */
+function moveNpc(state, key, present, findCard) {
+  const needle = key.trim().toLowerCase();
+  const first = (name) => name.toLowerCase().split(" ")[0];
+  let npc = state.characters.find((c) => c.type === "npc" && (c.id.toLowerCase() === needle || c.name.toLowerCase() === needle || first(c.name) === needle));
+  if (!npc) {
+    const card = present ? findCard?.(needle) : null;
+    if (!card) throw new ToolError(`Нет такого персонажа: «${key}»`);
+    addNpc(state.characters, { id: card.id, name: card.name.replace(/\s*\(.*?\)/g, ""), color: card.color });
+    npc = findCharacter(state.characters, card.id);
+  }
+  npcState(state, npc.id).present = present;
+  return { id: npc.id, name: npc.name, present };
+}
+
 export const TOOLS = {
   roll_dice: {
     args: { formula: str(40), reason },
@@ -43,6 +61,14 @@ export const TOOLS = {
   get_health: {
     args: { target: str() },
     run: (state, a) => getHealth(entity(state, a.target))
+  },
+  npc_enter: {
+    args: { npc: str(80), reason },
+    run: (state, a, ctx) => moveNpc(state, a.npc, true, ctx.findCard)
+  },
+  npc_leave: {
+    args: { npc: str(80), reason },
+    run: (state, a, ctx) => moveNpc(state, a.npc, false, ctx.findCard)
   },
   get_time: {
     args: {},
@@ -80,14 +106,14 @@ export function validateArgs(tool, args) {
 }
 
 /** Выполняет одну команду. Всегда возвращает tool_result и пишет в журнал. */
-export function executeTool(state, call, { rng = randomDie, resolveCharacteristic, source = "модель", turnId } = {}) {
+export function executeTool(state, call, { rng = randomDie, resolveCharacteristic, findCard, source = "модель", turnId } = {}) {
   const started = performance.now();
   let outcome;
   let args = call.args;
   try {
     if (call.error) throw new ToolError(call.error);
     args = validateArgs(call.tool, call.args);
-    outcome = { ok: true, result: TOOLS[call.tool].run(state, args, { rng, resolveCharacteristic }) };
+    outcome = { ok: true, result: TOOLS[call.tool].run(state, args, { rng, resolveCharacteristic, findCard }) };
   } catch (error) {
     outcome = { ok: false, error: error instanceof ToolError ? error.message : `Внутренняя ошибка: ${error.message}` };
   }
@@ -113,6 +139,8 @@ export function summarize(result) {
     case "apply_damage": return `♥ ${r.name}: урон ${r.damage}, HP ${r.before} → ${r.hp}${statusText(r.status)}`;
     case "heal": return `♥ ${r.name}: лечение ${r.healed}, HP ${r.before} → ${r.hp}${statusText(r.status)}`;
     case "get_health": return `♥ ${r.name}: HP ${r.hp}/${r.maxHp}${statusText(r.status)}`;
+    case "npc_enter": return `➜ ${r.name} появляется в сцене`;
+    case "npc_leave": return `➜ ${r.name} уходит из сцены`;
     case "get_time": return `⏳ День ${r.day}, ${r.time}`;
     case "advance_time": return `⏳ Прошло ${r.advancedMinutes} мин → День ${r.now.day}, ${r.now.time}`;
     default: return result.tool;
@@ -271,7 +299,7 @@ export function buildApiMessages(state, { current } = {}) {
       }
     }
   }
-  return out;
+  return fitHistory(out, state.pipeline?.context, state.maxTokens);
 }
 
 function resultMessage(results, final) {

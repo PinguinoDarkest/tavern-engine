@@ -12,7 +12,7 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark">✦</span><span>TAVERN ENGINE</span><small>PROTOTYPE 0.8.1</small></div>
+      <div class="brand"><span class="brand-mark">✦</span><span>TAVERN ENGINE</span><small>PROTOTYPE 0.9.0</small></div>
       <div class="topbar-right">
         <span id="connection-indicator" class="connection"><i></i> Проверка подключения…</span>
         <button id="toggle-scene" class="button button-quiet narrow-only">Сцена</button>
@@ -92,6 +92,8 @@
             <div class="field"><label for="model-filter">Фильтр списка моделей</label><input id="model-filter" placeholder="например, flash"></div>
             <button id="refresh-models" class="button button-secondary full-width">Обновить список моделей</button>
             <p id="model-status" class="status-note">Ожидание проверки…</p>
+            <div class="field"><label for="context-size">Контекст модели, токенов (0 — не считать)</label><input id="context-size" type="number" min="0" step="1024"></div>
+            <p id="context-note" class="status-note">Введите размер контекста — максимумы ответа для всех ролей посчитаются сами. Потом их можно поправить вручную.</p>
             <div id="mono-settings">
             <div class="field"><label for="temperature">Температура <output id="temperature-value">0.85</output></label><input id="temperature" type="range" min="0" max="2" step="0.05" value="0.85"></div>
             <div class="field"><label for="max-tokens">Максимум токенов ответа</label><input id="max-tokens" type="number" min="128" max="16384" step="128" value="2048"></div>

@@ -2,7 +2,7 @@
 
 import { suggestId, isValidColor } from "../character-registry.js";
 
-const FIELDS = { id: "number", name: "name", race: "race", age: "age", job: "job", appearance: "appearance", persona: "persona", background: "background", details: "details", color: "color", speech: "speech", relations: "relations", notes: "notes", tastes: "tastes" };
+const FIELDS = { id: "number", name: "name", race: "race", gender: "gender", "пол": "gender", age: "age", job: "job", appearance: "appearance", persona: "persona", background: "background", details: "details", color: "color", speech: "speech", relations: "relations", notes: "notes", tastes: "tastes" };
 const TAVERN_OWNER = "Владелец таверны";
 
 /** Формат: блок «## N. Имя», внутри «**поле:** значение» и списки под полем. */
@@ -39,7 +39,7 @@ const line = (text, label) => String(text ?? "").split("\n").find((l) => l.inclu
 
 /** Краткая справка: для режиссёра и соседей по сцене. Без секретов, заметок и биографии. */
 export function shortCard(card) {
-  const parts = [card.race, card.age && `${card.age} лет`, line(card.persona, "ХАРАКТЕР") || clip(card.persona, 120)];
+  const parts = [card.race, card.gender && `пол ${card.gender}`, card.age && `${card.age} лет`, line(card.persona, "ХАРАКТЕР") || clip(card.persona, 120)];
   return parts.filter(Boolean).join(", ");
 }
 
@@ -54,7 +54,7 @@ export function fullCard(card, presentNames = []) {
   const relations = relationsFor(card, presentNames);
   return [
     `Имя: ${card.name}`,
-    [card.race && `раса: ${card.race}`, card.age && `возраст: ${card.age}`, card.job && `занятие: ${card.job}`].filter(Boolean).join("; "),
+    [card.race && `раса: ${card.race}`, card.gender && `пол: ${card.gender}`, card.age && `возраст: ${card.age}`, card.job && `занятие: ${card.job}`].filter(Boolean).join("; "),
     card.appearance && `Внешность:\n${card.appearance}`,
     card.persona && `Характер:\n${card.persona}`,
     card.background && `Биография: ${card.background}`,
@@ -67,7 +67,7 @@ export function fullCard(card, presentNames = []) {
 }
 
 export const CARD_FIELDS = [
-  ["name", "Имя", 1], ["race", "Раса", 1], ["age", "Возраст", 1], ["job", "Занятие", 1],
+  ["name", "Имя", 1], ["gender", "Пол", 1], ["age", "Возраст", 1], ["race", "Раса", 1], ["job", "Занятие", 1],
   ["appearance", "Внешность", 5], ["persona", "Характер", 5], ["background", "Биография", 4], ["details", "Особенности", 4],
   ["speech", "Как говорит (примеры реплик)", 4], ["relations", "Отношения (строки «- Имя: …»)", 5], ["notes", "Важное и секреты", 3], ["tastes", "Вкусы", 3]
 ];
@@ -87,6 +87,9 @@ export function cleanCard(card) {
 /** Свои правки лежат отдельно и накладываются поверх таблицы: импорт таблицы их не стирает. */
 export function mergeCards(base, user = []) {
   const map = new Map(base.map((c) => [c.id, c]));
-  for (const card of user) map.set(card.id, card);
+  for (const card of user) {
+    const gender = card.gender ?? map.get(card.id)?.gender;
+    map.set(card.id, gender ? { ...card, gender } : card);
+  }
   return [...map.values()];
 }

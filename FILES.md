@@ -44,3 +44,5 @@
 - public/js/hero.js, public/js/hero-ui.js — лист персонажа; tests/hero.test.js
 
 - start.command, start-lan.command — запуск на macOS
+
+- public/js/budget.js — расчёт токенов; tests/scene-control.test.js
