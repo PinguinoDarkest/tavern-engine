@@ -1,4 +1,4 @@
-# Tavern Engine — прототип 0.7
+# Tavern Engine — прототип 0.9.1
 
 ## GigaChat (для физических лиц, Freemium)
 1. **Ключ.** Зайдите на https://developers.sber.ru/studio, создайте проект GigaChat API и получите **Authorization Key** (длинная строка). Client ID и Secret отдельно не нужны.
