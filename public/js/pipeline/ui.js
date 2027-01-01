@@ -3,6 +3,7 @@
 import { element } from "../dialogue-renderer.js";
 import { findCharacter } from "../character-registry.js";
 import { ROLES } from "./roles.js";
+import { distributeTokens, budgetWarnings } from "../budget.js";
 import { npcState, STATE_FIELDS } from "./world.js";
 import { GENERAL, MASTER, LIMITS as NOTES, byPriority, addNote, isShared } from "./notes.js";
 
@@ -113,13 +114,34 @@ export function renderRoles(container, state, models, changed) {
     select.value = role.model;
     select.addEventListener("change", () => { role.model = select.value; changed(); });
     field.append(element("label", "", "Модель"), select);
+    const note = element("p", "muted");
+    const describe = () => {
+      note.textContent = [
+        role.manual ? "Лимит задан вручную: авторасчёт по контексту его не меняет." : "Лимит считается по контексту модели.",
+        settings.context ? ` На запрос этой роли остаётся около ${Math.max(0, settings.context - role.maxTokens)} токенов.` : "",
+        budgetWarnings(state).includes(name) ? " ⚠ Ответ занимает больше половины контекста." : ""
+      ].join("");
+    };
+    describe();
     box.append(
       field,
       check("/think (без галочки — /no_think)", role.think, (v) => { role.think = v; changed(); }),
       numberField("Температура", role.temperature, { min: 0, max: 2, step: 0.05 }, (v) => { role.temperature = v; changed(); }),
-      numberField("Максимум токенов", role.maxTokens, { min: 64, max: 16384, step: 64 }, (v) => { role.maxTokens = v; changed(); })
+      numberField("Максимум токенов ответа", role.maxTokens, { min: 64, max: 16384, step: 64 }, (v) => { role.maxTokens = v; role.manual = true; changed(); describe(); }),
+      note
     );
     nodes.push(box);
+  }
+  if (settings.context) {
+    const reset = element("button", "button button-secondary full-width", "Вернуть авторасчёт лимитов");
+    reset.type = "button";
+    reset.addEventListener("click", () => {
+      for (const role of Object.values(settings.roles)) delete role.manual;
+      if (settings.context) distributeTokens(state, settings.context);
+      changed();
+      renderRoles(container, state, models, changed);
+    });
+    nodes.push(reset);
   }
   container.replaceChildren(...nodes);
 }
@@ -185,7 +207,12 @@ export function renderPlot(container, state, changed) {
   now.addEventListener("change", () => { state.current = now.value.trim(); changed(); });
   const field = element("div", "field");
   field.append(element("label", "", "Что происходит сейчас"), now);
-  container.replaceChildren(field, plot);
+  const laws = element("textarea");
+  Object.assign(laws, { rows: 4, maxLength: 2000, value: state.worldRules, placeholder: "То, что верно всегда: магии нет, оружие сдают у входа… Стартовая сцена из «Промпта» — только начало." });
+  laws.addEventListener("change", () => { state.worldRules = laws.value.trim(); changed(); });
+  const lawsField = element("div", "field");
+  lawsField.append(element("label", "", "Постоянные правила мира"), laws);
+  container.replaceChildren(lawsField, field, plot);
 }
 
 const ownerName = (state, id) => ({ [GENERAL]: "все", [MASTER]: "только мастер" })[id] ?? findCharacter(state.characters, id)?.name ?? id;

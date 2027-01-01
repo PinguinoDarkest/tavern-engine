@@ -95,5 +95,6 @@ export function buildSystemPrompt(state) {
   const scene = state.systemPrompt.trim();
   const started = state.messages.some((m) => m.role === "assistant" && m.content);
   const sheet = heroSheet(state, playerName(state.characters));
-  return substitute([...rules, scene && `${started ? "## Opening scene (only how the story began; it has moved on since, do not replay it)" : "## Scene"}\n${scene}`, state.current && `## Now\n${state.current}`, sheet && `## Player character (use these modifiers in roll_check)\n${sheet}`, sceneState(state), "Reply in Russian."].filter(Boolean).join("\n\n"), state.characters);
+  const laws = state.worldRules && `## World rules (permanent, never break them)\n${state.worldRules}`;
+  return substitute([...rules, laws, scene && `${started ? "## Opening scene (only how the story began; it has moved on since, do not replay it)" : "## Scene"}\n${scene}`, state.current && `## Now\n${state.current}`, sheet && `## Player character (use these modifiers in roll_check)\n${sheet}`, sceneState(state), "Reply in Russian."].filter(Boolean).join("\n\n"), state.characters);
 }

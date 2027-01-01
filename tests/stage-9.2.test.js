@@ -84,7 +84,7 @@ test("9.2.2: шёпот слышит только собеседник, скры
 
 test("9.2.2: заметку о шёпоте нельзя сделать общеизвестной или отдать постороннему", () => {
   const state = fresh();
-  applyNoteOps(state, [{ id: "new", turn: 1, remove: false, owners: ["general", ZIZI, AGATA], text: "Встреча ночью.", priority: 5 }], { shown: new Set(), turns: [{ present: [AGATA], private: true }] });
+  applyNoteOps(state, [{ id: "new", turn: 1, kind: "fact", remove: false, owners: ["general", ZIZI, AGATA], text: "Встреча ночью.", priority: 5 }], { shown: new Set(), turns: [{ present: [AGATA], private: true }] });
   assert.deepEqual(state.notes[0].owners, [AGATA]);
 });
 

@@ -6,7 +6,7 @@ import { ROLES, PROMPTS } from "./roles.js";
 import { SCHEMAS, checkSchema, parseJson } from "./schemas.js";
 import { resolveAction, succeeded, OUTCOMES } from "./resolve.js";
 import { checkNarration, DASH_LINE } from "./verify.js";
-import { npcState, npcList, applyNpcChanges, stateLines, presentNpcs, publicScene, sceneKnowledge, cardFor, objects, witnessesOf, commitMemories, turnRecord } from "./world.js";
+import { npcState, npcList, applyNpcChanges, stateLines, presentNpcs, publicScene, sceneKnowledge, cardFor, objects, witnessesOf, commitMemories, turnRecord, recall } from "./world.js";
 import { fullCard, shortCard, relationsFor } from "./cards.js";
 import { GENERAL, MASTER, LIMITS as NOTES, selectNotes, noteLine, applyNoteOps, byPriority, FIRST_RUN } from "./notes.js";
 import { playerName, substitute } from "../prompt.js";
@@ -16,6 +16,8 @@ import { cleanName, addNpc, findCharacter } from "../character-registry.js";
 import { serializeBlocks } from "../dialogue-parser.js";
 import { setTurnStatus } from "../turns.js";
 import { guardTurn, discardTurn } from "../turn-guard.js";
+import { fitPrompt } from "../context-fit.js";
+import { estimateTokens } from "../budget.js";
 
 export const TURN_MINUTES = 5;
 const TRACE_LIMIT = 4000;
@@ -41,11 +43,18 @@ function createCaller({ state, item, request, onStage }) {
       else if (!canSpend(reserve)) throw new LimitError(`Достигнут лимит запросов за ход (${limits.llmCalls})`);
       else used++;
       onStage(stage);
+      const system = `${prompt}\n${config.think ? "/think" : "/no_think"}`;
+      const context = state.pipeline.context;
+      const room = context ? context - config.maxTokens - estimateTokens(system) - estimateTokens(note) - 100 : Infinity;
+      const fitted = context ? fitPrompt(user, room) : { text: user, cut: [], over: false };
       const messages = [
-        { role: "system", content: `${prompt}\n${config.think ? "/think" : "/no_think"}` },
-        { role: "user", content: note ? `${user}\n\n${note}` : user }
+        { role: "system", content: system },
+        { role: "user", content: note ? `${fitted.text}\n\n${note}` : fitted.text }
       ];
       const record = { stage: role, label, attempt, ...meta, request: clip(`${messages[0].content}\n\n---\n\n${messages[1].content}`) };
+      if (context) record.budget = { context, reply: config.maxTokens, input: estimateTokens(system) + estimateTokens(messages[1].content) };
+      const budgetNote = [fitted.cut.length && `не влезло в контекст, сокращено: ${fitted.cut.join("; ")}`, fitted.over && "обязательная часть больше доступного места — увеличьте контекст или уменьшите ответ роли"].filter(Boolean).join(". ");
+      if (budgetNote) record.note = budgetNote;
       item.stages.push(record);
       const started = Date.now();
       let reply;
@@ -70,7 +79,7 @@ function createCaller({ state, item, request, onStage }) {
       record.raw = clip(reply.content);
       if (reply.reasoning) record.reasoning = clip(reply.reasoning, 1500);
       if (reply.usage) record.tokens = reply.usage.total_tokens;
-      if (reply.schemaDropped) record.note = "сервер отклонил JSON-схему, запрос повторён без неё";
+      if (reply.schemaDropped) record.note = [record.note, "сервер отклонил JSON-схему, запрос повторён без неё"].filter(Boolean).join(". ");
       const value = parseJson(reply.content);
       const error = value === undefined ? "ответ не является JSON" : checkSchema(value, schema);
       if (!error) { record.parsed = clip(value); delete record.error; return value; }
@@ -124,11 +133,13 @@ const masterNotes = (state) => compose(
   notesSection(state, "Заметки", [GENERAL, MASTER], NOTES.general)
 );
 
+const worldRules = (state) => state.worldRules && `Постоянные правила мира (не нарушать):\n${substitute(state.worldRules, state.characters)}`;
+
 function situation(state) {
   const things = objects(state).map((e) => `${e.name} (id ${e.id}, неодушевлённый${e.dead ? ", разрушен" : ""})`);
   const opening = publicScene(substitute(state.systemPrompt, state.characters));
   const place = state.current ? `Завязка истории (с тех пор многое могло измениться): ${opening}\nСейчас происходит: ${state.current}` : opening;
-  return [clock(state), place, things.length && `Предметы: ${things.join("; ")}.`].filter(Boolean).join("\n");
+  return [clock(state), worldRules(state), place, things.length && `Предметы: ${things.join("; ")}.`].filter(Boolean).join("\n");
 }
 
 const section = (title, body) => (body ? `## ${title}\n${body}` : "");
@@ -141,8 +152,8 @@ async function playActor(ctx, { npc, task, event, heard, meta }) {
   const others = present.filter((c) => c.id !== npc.id);
   const data = npcState(state, npc.id);
   // пока летописец не разобрал ходы, о них помнит только память: берём не меньше интервала
-  const recent = state.pipeline.chronicler ? data.memories.slice(-Math.max(3, state.pipeline.notesEvery)) : data.memories;
-  const knows = [...sceneKnowledge(state.systemPrompt, npc.name), ...recent];
+  const recent = state.pipeline.chronicler ? Math.max(3, state.pipeline.notesEvery) : data.memories.length;
+  const knows = [...sceneKnowledge(state.systemPrompt, npc, npcList(state)), ...recall(state, npc.id, { recent: recent || 1 })];
   const witnessed = recentHistory(state, message, 2, npc.id);
   const answer = await caller.call("actor", {
     stage: `${npc.name} думает`,
@@ -285,7 +296,7 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map(),
     }
     // кто видит и слышит это именно сейчас; шёпот слышен только собеседнику
     beat.ids = ctx.whisper ? [ctx.whisper] : presentNpcs(state).map((c) => c.id);
-    if (action || result.speech || outcome) ctx.events.push({ text: beat.facts, ids: beat.ids, private: Boolean(ctx.whisper) });
+    if (action || result.speech || outcome) ctx.events.push({ text: beat.facts, ids: beat.ids, private: Boolean(ctx.whisper), about: npc.id === ctx.addressedId || result.speech && result.wants === "player" ? [npc.id] : [] });
     beats.push(beat);
     heardBefore.push(beat);
     ctx.publish();
@@ -335,6 +346,7 @@ async function runMaster(ctx, { event, addressed }) {
       user: compose(
         section("Стартовый сюжет и факты о месте (так всё начиналось)", substitute(state.systemPrompt, state.characters)),
         clock(state),
+        section("Постоянные правила мира", substitute(state.worldRules, state.characters)),
         section("Что происходит сейчас", state.current),
         section("Твой сюжет", state.plot || "пока не придуман"),
         masterNotes(state),
@@ -424,7 +436,7 @@ async function runBackground(ctx, { event }) {
   if (!blocks.length) return;
   blocks.forEach((b) => { b.bg = true; }); // интерфейс сворачивает фон отдельно
   item.background = clip(facts.join("\n"), 500);
-  ctx.events.push({ text: `На фоне: ${item.background}`, ids: presentNpcs(state).map((c) => c.id) });
+  ctx.events.push({ text: `На фоне: ${item.background}`, ids: presentNpcs(state).map((c) => c.id), background: true });
   beats.push({ id: "background", fixed: blocks, lines: [], required: false, facts: `На фоне: ${item.background}` });
   ctx.publish();
 }
@@ -492,7 +504,7 @@ async function chronicle(ctx) {
   const batch = pending.filter((m) => m.record.facts).slice(-BATCH_LIMIT);
   if (!batch.length) { pending.forEach((m) => { m.noted = true; }); return; }
 
-  const turns = batch.flatMap((m) => m.record.parts ?? [m.record]);
+  const turns = batch.flatMap((m) => (m.record.parts ?? [m.record]).map((part) => ({ ...part, turnId: m.turnId })));
   const witnesses = [...new Set(turns.flatMap((t) => t.present))].map((id) => state.characters.find((c) => c.id === id)).filter(Boolean);
   const allowed = [GENERAL, MASTER, ...witnesses.map((c) => c.id)];
   const known = byPriority(state.notes.filter((n) => n.owners.some((o) => allowed.includes(o)))).slice(0, 20);
@@ -646,7 +658,9 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     ctx.events.push({
       text: whisper ? `${event} (шёпотом, слышишь только ты)` : event, player: true,
       ids: whisper ? [whisper] : unnoticed ? [] : present.map((c) => c.id),
-      private: Boolean(whisper), hidden: unnoticed
+      private: Boolean(whisper), hidden: unnoticed,
+      about: addressed ? [addressed.id] : [],
+      hurt: claim.harm !== "none" && succeeded(resolved.outcome) && claim.target_id !== "none" ? [claim.target_id] : []
     });
 
     const master = state.pipeline.master && caller.canSpend(2)
@@ -678,7 +692,7 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
       const time = executeTool(state, { tool: "advance_time", args: { minutes: TURN_MINUTES } }, { ...ctx.toolOptions, source: "движок" });
       if (!time.ok) item.notices.push(summarize(time));
     }
-    commitMemories(state, ctx.events);
+    commitMemories(state, ctx.events, { turnId: item.turnId });
     item.events = ctx.events.map(({ text, ids }) => ({ text: clip(text, 400), ids }));
     item.presentIds = witnessesOf(ctx.events);
     item.record = turnRecord(ctx.events, { player: userText, time: clock(state) });

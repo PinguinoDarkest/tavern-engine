@@ -41,7 +41,8 @@ export function normalizePipeline(saved) {
       model: typeof role.model === "string" ? role.model : "",
       temperature: number(role.temperature, def.temperature, 0, 2),
       maxTokens: number(role.maxTokens, def.maxTokens, 64, 16384),
-      think: role.think === true
+      think: role.think === true,
+      ...(role.manual === true ? { manual: true } : {}) // лимит задан руками — авторасчёт его не трогает
     };
   }
   const limits = data.limits ?? {};
@@ -83,6 +84,7 @@ export function createState() {
     noteSeq: 0,
     plot: "",
     current: "",
+    worldRules: "",
     hero: normalizeHero(),
     model: "",
     foldBackground: true,
@@ -200,6 +202,7 @@ export function normalizeState(saved) {
   state.notes = normalizeNotes(saved.notes);
   state.noteSeq = Number.isInteger(saved.noteSeq) ? saved.noteSeq : 0;
   state.hero = normalizeHero(saved.hero);
+  state.worldRules = typeof saved.worldRules === "string" ? saved.worldRules.slice(0, 2000) : "";
   state.current = typeof saved.current === "string" ? saved.current.slice(0, 700) : "";
   state.plot = typeof saved.plot === "string" ? saved.plot.slice(0, 1200) : "";
   state.journal = (Array.isArray(saved.journal) ? saved.journal : [])

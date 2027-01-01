@@ -2,8 +2,11 @@
 
 import { findCharacter } from "../character-registry.js";
 import { healthStatus } from "../game-tools.js";
+import { addresses } from "../names.js";
 
 export const MEMORY_LIMIT = 8;
+export const LONG_LIMIT = 24;
+const IMPORTANT = 3; // с этой важности событие уходит в долгую память
 /** Изменяемые данные NPC (каноническая карточка не трогается). */
 export const STATE_FIELDS = [["mood", "Настроение"], ["place", "Где находится"], ["busy", "Чем занят"], ["look", "Изменения во внешности"]];
 const FIELD_LIMIT = 80;
@@ -12,7 +15,7 @@ const DEFAULT_PRESENT = ["agata_krum", "zizi_shmyg"];
 const KNOWLEDGE = /^\s*Кто что знает\s*:?\s*$/im;
 
 export function npcState(state, id) {
-  return (state.npcs[id] ??= { present: DEFAULT_PRESENT.includes(id), mood: "", place: "", busy: "", look: "", relations: {}, memories: [] });
+  return (state.npcs[id] ??= { present: DEFAULT_PRESENT.includes(id), mood: "", place: "", busy: "", look: "", relations: {}, memories: [], longTerm: [] });
 }
 
 export const npcList = (state) => state.characters.filter((c) => c.type === "npc");
@@ -29,11 +32,14 @@ export function presentNpcs(state) {
 /** Общедоступная часть сцены: без раздела «Кто что знает». */
 export const publicScene = (text) => String(text ?? "").split(KNOWLEDGE)[0].trim();
 
-/** Из раздела «Кто что знает» — только строки, начинающиеся с имени этого персонажа. */
-export function sceneKnowledge(text, name) {
+/**
+ * Из раздела «Кто что знает» — только строки про этого персонажа.
+ * who — персонаж из реестра или имя строкой; others — остальные, чтобы не путать тёзок.
+ */
+export function sceneKnowledge(text, who, others = []) {
+  const character = typeof who === "string" ? { id: who, name: who } : who;
   const section = String(text ?? "").split(KNOWLEDGE)[1] ?? "";
-  const first = name.split(" ")[0].toLowerCase();
-  return section.split("\n").map((l) => l.replace(/^\s*-\s*/, "").trim()).filter((l) => l.toLowerCase().startsWith(first));
+  return section.split("\n").map((l) => l.replace(/^\s*-\s*/, "").trim()).filter((l) => l && addresses(l, character, others));
 }
 
 export const cardFor = (canon, character) => canon.cards.find((c) => c.id === character.id) ?? { id: character.id, name: character.name };
@@ -51,12 +57,28 @@ export function ensureEntity(state, id) {
   return entity;
 }
 
-export function remember(state, ids, memory) {
+export function remember(state, ids, memory, { weight = 2, turnId } = {}) {
   for (const id of ids) {
     const npc = npcState(state, id);
     npc.memories.push(memory);
     npc.memories.splice(0, npc.memories.length - MEMORY_LIMIT);
+    if (weight < IMPORTANT) continue;
+    npc.longTerm ??= [];
+    npc.longTerm.push({ text: memory, time: state.game.timeMinutes, weight, ...(turnId ? { turnId } : {}) });
+    while (npc.longTerm.length > LONG_LIMIT) { // сначала уходит менее важное, из равных — самое старое
+      const least = Math.min(...npc.longTerm.map((m) => m.weight));
+      npc.longTerm.splice(npc.longTerm.findIndex((m) => m.weight === least), 1);
+    }
   }
+}
+
+/** Что NPC помнит сейчас: важное из прошлого, затем недавнее, без повторов. */
+export function recall(state, id, { recent = MEMORY_LIMIT, long = 8 } = {}) {
+  const data = npcState(state, id);
+  const fresh = data.memories.slice(-recent);
+  const old = [...(data.longTerm ?? [])].filter((m) => !fresh.includes(m.text))
+    .sort((a, b) => b.weight - a.weight || b.time - a.time).slice(0, long).sort((a, b) => a.time - b.time);
+  return [...old.map((m) => m.text), ...fresh];
 }
 
 // Событие хода: { text, ids — кто видел или слышал, private — шёпот, hidden — никто не заметил, self — личное }.
@@ -64,9 +86,12 @@ export const witnessesOf = (events) => [...new Set(events.flatMap((e) => e.ids))
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /** Каждый NPC запоминает только те события хода, свидетелем которых был. */
-export function commitMemories(state, events) {
+export function commitMemories(state, events, { turnId } = {}) {
   for (const id of witnessesOf(events)) {
-    remember(state, [id], cut(events.filter((e) => e.ids.includes(id)).map((e) => e.text).join(" "), 600));
+    const seen = events.filter((e) => e.ids.includes(id));
+    // важность: что касалось самого NPC (обращение, его ответ, урон ему) запоминается надолго
+    const weight = Math.max(...seen.map((e) => (e.hurt?.includes(id) ? 5 : e.about?.includes(id) ? 3 : e.background ? 1 : 2)));
+    remember(state, [id], cut(seen.map((e) => e.text).join(" "), 600), { weight, turnId });
   }
 }
 
@@ -101,7 +126,9 @@ export function normalizeNpcs(saved) {
       present: npc.present === true,
       ...Object.fromEntries(STATE_FIELDS.map(([key]) => [key, short(npc[key])])),
       relations: Object.fromEntries(Object.entries(npc.relations && typeof npc.relations === "object" ? npc.relations : {}).map(([k, v]) => [k, short(v)]).filter(([, v]) => v)),
-      memories: (Array.isArray(npc.memories) ? npc.memories : []).filter((m) => typeof m === "string").slice(-MEMORY_LIMIT)
+      memories: (Array.isArray(npc.memories) ? npc.memories : []).filter((m) => typeof m === "string").slice(-MEMORY_LIMIT),
+      longTerm: (Array.isArray(npc.longTerm) ? npc.longTerm : []).filter((m) => m && typeof m.text === "string").slice(-LONG_LIMIT)
+        .map((m) => ({ text: m.text.slice(0, 600), time: Number(m.time) || 0, weight: Number(m.weight) || IMPORTANT, ...(typeof m.turnId === "string" ? { turnId: m.turnId } : {}) }))
     };
   }
   return out;
@@ -109,7 +136,7 @@ export function normalizeNpcs(saved) {
 
 /** Новая игра: состав сцены остаётся, всё накопленное сбрасывается. */
 export function resetNpcs(state) {
-  for (const [id, npc] of Object.entries(state.npcs)) state.npcs[id] = { present: npc.present, mood: "", place: "", busy: "", look: "", relations: {}, memories: [] };
+  for (const [id, npc] of Object.entries(state.npcs)) state.npcs[id] = { present: npc.present, mood: "", place: "", busy: "", look: "", relations: {}, memories: [], longTerm: [] };
 }
 
 /** Предложение лицедея: пустая строка — без изменений, «нейтрально» убирает отношение из списка. */

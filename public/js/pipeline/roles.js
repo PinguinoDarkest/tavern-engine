@@ -31,6 +31,7 @@ Write only what happened or was said. No guesses, moods, descriptions or plans o
 Before adding, check the existing notes: if one is about the same matter, change it by its id instead of adding a new one. If a note is no longer true, change it; remove it only if it was plainly wrong or is a duplicate.
 priority 1–10: 10 = crimes, deaths, oaths, big secrets; 5 = useful to remember; 1 = trivia. Skip trivia; an ordinary turn often needs no notes at all.
 Always record how the player answered an offer, demand, order or question: agreed, refused, promised or ignored it, in the same note as the request. Never keep a request without the answer when there was one.
+kind: fact = it really happened or was seen; claim = someone said it and it is not proven; rumor = hearsay. Never turn a claim or rumour into a fact. If two characters believe different versions, keep both notes.
 owners: who knows the fact. "general" = publicly known to everyone; "master" = nobody but the game master; NPC ids = only those who saw or heard it.
 ${JSON_ONLY}`,
 

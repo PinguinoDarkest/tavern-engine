@@ -2,6 +2,8 @@
 
 import { suggestId, isValidColor } from "../character-registry.js";
 
+const firstName = (name) => name.split(" ")[0];
+
 const FIELDS = { id: "number", name: "name", race: "race", gender: "gender", "пол": "gender", age: "age", job: "job", appearance: "appearance", persona: "persona", background: "background", details: "details", color: "color", speech: "speech", relations: "relations", notes: "notes", tastes: "tastes" };
 const TAVERN_OWNER = "Владелец таверны";
 
@@ -46,7 +48,11 @@ export function shortCard(card) {
 /** Строки отношений из карточки, касающиеся тех, кто сейчас рядом. */
 export function relationsFor(card, presentNames = []) {
   return String(card.relations ?? "").split("\n")
-    .filter((l) => l.includes(TAVERN_OWNER) || presentNames.some((n) => l.startsWith(`- ${n.split(" ")[0]}:`))).join("\n");
+    .filter((l) => {
+      const who = l.replace(/^-\s*/, "").split(":")[0];
+      return l.includes(TAVERN_OWNER) || presentNames.some((n) => n === who
+        || (who === firstName(n) && presentNames.filter((o) => firstName(o) === who).length === 1));
+    }).join("\n");
 }
 
 /** Полная карточка: только для лицедея, который играет этого персонажа. */

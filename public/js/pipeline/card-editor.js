@@ -1,5 +1,6 @@
 // Картотека персонажей: список с поиском, просмотр, правка, импорт и экспорт. Только стандартные поля.
 
+import { rename } from "../names.js";
 import { element } from "../dialogue-renderer.js";
 import { suggestId, findCharacter, addNpc, cleanName, PLACEHOLDERS } from "../character-registry.js";
 import { CARD_FIELDS, cleanCard, mergeCards } from "./cards.js";
@@ -138,7 +139,7 @@ export function cardCatalog(dialog, { state, store, changed, upload, busy }) {
   function syncRegistry(card) {
     const character = findCharacter(state.characters, card.id);
     if (!character) return;
-    character.name = registryName(card.name);
+    rename(character, registryName(card.name));
     if (card.color) character.color = card.color;
     const entity = state.game.entities.find((e) => e.id === card.id);
     if (entity) entity.name = character.name;

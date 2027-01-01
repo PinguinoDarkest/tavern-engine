@@ -15,10 +15,11 @@ import { takeSnapshot, canUndo, undoTurn } from "./undo.js";
 import { connectionPanel } from "./connection.js";
 import { stageIndicator, stagesView, trimStages, renderRoles, renderCast, renderPlot, renderNotes, stateEditor, npcNotes } from "./pipeline/ui.js";
 import { cardCatalog, setPresent, portraitImage } from "./pipeline/card-editor.js";
-import { resetNpcs, npcState, cardFor } from "./pipeline/world.js";
+import { resetNpcs, npcState, cardFor, recall } from "./pipeline/world.js";
 import { applyHero } from "./hero.js";
 import { distributeTokens } from "./budget.js";
 import { heroDialog } from "./hero-ui.js";
+import { rename } from "./names.js";
 import { mergeCards } from "./pipeline/cards.js";
 
 const $ = (id) => document.getElementById(id);
@@ -197,7 +198,7 @@ function characterRow(character) {
   name.setAttribute("aria-label", `Имя: ${character.id}`);
   name.addEventListener("change", () => {
     const value = cleanName(name.value) || character.name;
-    character.name = value;
+    rename(character, value);
     // HP игрока ведётся под тем же именем.
     if (character.type === "player") applyHero(state, value);
     charactersChanged();
@@ -285,7 +286,7 @@ function openNpc(id) {
     }),
     button("Закрыть", () => dialog.close())
   );
-  dialog.replaceChildren(head, ...block("Характер", card.persona), ...block("Что помнит", data.memories.join("\n")), ...npcNotes(state, id, () => { persist(); renderNotesTab(); renderPanel(); }), editor, actions);
+  dialog.replaceChildren(head, ...block("Характер", card.persona), ...block("Что помнит", recall(state, id, { long: 24 }).join("\n")), ...npcNotes(state, id, () => { persist(); renderNotesTab(); renderPanel(); }), editor, actions);
   dialog.showModal();
 }
 function renderPanel() {

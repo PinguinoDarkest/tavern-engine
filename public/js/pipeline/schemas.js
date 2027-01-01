@@ -51,7 +51,7 @@ export const SCHEMAS = {
   narrator: ({ beats }) => object({ blocks: list(object({ beat: oneOf(beats), text: str })) }),
   verifier: ({ beats }) => object({ problems: list(object({ beat: oneOf(beats), issue: str })) }),
   chronicler: ({ ids, owners }) => object({
-    notes: list(object({ id: oneOf(["new", ...ids]), turn: { type: "integer" }, remove: bool, owners: list(oneOf(owners)), text: str, priority: { type: "integer" } }))
+    notes: list(object({ id: oneOf(["new", ...ids]), turn: { type: "integer" }, remove: bool, owners: list(oneOf(owners)), kind: oneOf(["fact", "rumor", "claim"]), text: str, priority: { type: "integer" } }))
   })
 };
 

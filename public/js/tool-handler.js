@@ -5,6 +5,7 @@ import { addNpc, findCharacter } from "./character-registry.js";
 import { fitHistory } from "./budget.js";
 import { npcState, presentNpcs, commitMemories, turnRecord, witnessesOf } from "./pipeline/world.js";
 import { guardTurn, discardTurn } from "./turn-guard.js";
+import { addresses } from "./names.js";
 import { ToolError, rollDice, rollCheck, getHealth, applyDamage, heal, describeTime, advanceTime, randomDie, statusText } from "./game-tools.js";
 import { buildSystemPrompt, substitute, withReminder } from "./prompt.js";
 
@@ -30,8 +31,10 @@ function entity(state, target) {
 /** Вывод NPC в сцену и из неё по id или имени; карточка из картотеки добавляется в реестр сама. */
 function moveNpc(state, key, present, findCard) {
   const needle = key.trim().toLowerCase();
-  const first = (name) => name.toLowerCase().split(" ")[0];
-  let npc = state.characters.find((c) => c.type === "npc" && (c.id.toLowerCase() === needle || c.name.toLowerCase() === needle || first(c.name) === needle));
+  const cast = state.characters.filter((c) => c.type === "npc");
+  let npc = cast.find((c) => c.id.toLowerCase() === needle || c.name.toLowerCase() === needle);
+  const named = npc ? [] : cast.filter((c) => addresses(needle, c, cast)); // первое слово — только если тёзок нет
+  if (named.length === 1) [npc] = named;
   if (!npc) {
     const card = present ? findCard?.(needle) : null;
     if (!card) throw new ToolError(`Нет такого персонажа: «${key}»`);
@@ -338,7 +341,7 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
       { text: `Игрок: ${clip(userText)}`, ids: startIds, player: true },
       { text: `Мастер: ${clip(texts.join(" "))}`, ids: presentNpcs(state).map((c) => c.id) }
     ];
-    commitMemories(state, events);
+    commitMemories(state, events, { turnId: item.turnId });
     item.events = events.map(({ text, ids }) => ({ text, ids }));
     item.presentIds = witnessesOf(events);
     const at = describeTime(state.game.timeMinutes);

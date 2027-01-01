@@ -5,6 +5,7 @@ import { describeTime } from "../game-tools.js";
 export const GENERAL = "general"; // известно всем
 export const MASTER = "master";   // знает только ведущий (скрытое от NPC)
 export const LIMITS = { general: 5, npc: 10, stored: 200, perRun: 8, text: 240 };
+export const KINDS = { fact: "", rumor: "слух: ", claim: "с чьих-то слов: " };
 export const FIRST_RUN = 5; // летописец не вызывается раньше пятого сообщения игрока
 
 const isNote = (n) => n && typeof n.id === "string" && typeof n.text === "string" && n.text.trim() && Array.isArray(n.owners);
@@ -20,7 +21,9 @@ export function normalizeNotes(saved) {
     owners: n.owners.filter((o) => typeof o === "string"),
     seq: Number.isInteger(n.seq) ? n.seq : 0,
     time: Number.isInteger(n.time) ? n.time : 0,
-    manual: n.manual === true
+    manual: n.manual === true,
+    kind: Object.hasOwn(KINDS, n.kind) ? n.kind : "fact",
+    ...(typeof n.turnId === "string" ? { turnId: n.turnId } : {})
   })).filter((n) => n.owners.length);
 }
 
@@ -40,7 +43,7 @@ export function selectNotes(state, owners, limit, pick = state.pipeline.notesPic
 
 export function noteLine(note) {
   const at = describeTime(note.time);
-  return `- [${note.priority}] (день ${at.day}, ${at.time}) ${note.text}`;
+  return `- [${note.priority}] (день ${at.day}, ${at.time}) ${KINDS[note.kind] ?? ""}${note.text}`;
 }
 
 function nextSeq(state) {
@@ -48,16 +51,16 @@ function nextSeq(state) {
   return state.noteSeq;
 }
 
-export function addNote(state, { text, priority, owners, manual = false }) {
+export function addNote(state, { text, priority, owners, manual = false, kind = "fact", turnId }) {
   const clean = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.text);
   if (!clean || !owners.length) return null;
   const seq = nextSeq(state);
-  const twin = state.notes.find((n) => norm(n.text) === norm(clean));
+  const twin = state.notes.find((n) => norm(n.text) === norm(clean) && (n.kind ?? "fact") === kind);
   if (twin) { // тот же факт не дублируется, а расширяется круг знающих
     Object.assign(twin, { priority: clamp(priority), owners: [...new Set([...twin.owners, ...owners])], seq });
     return twin;
   }
-  const note = { id: `n${seq}`, text: clean, priority: clamp(priority), owners: [...new Set(owners)], seq, time: state.game.timeMinutes, manual };
+  const note = { id: `n${seq}`, text: clean, priority: clamp(priority), owners: [...new Set(owners)], seq, time: state.game.timeMinutes, manual, kind, ...(turnId ? { turnId } : {}) };
   state.notes.push(note);
   if (state.notes.length > LIMITS.stored) state.notes.splice(state.notes.indexOf(byPriority(state.notes).at(-1)), 1);
   return note;
@@ -85,10 +88,10 @@ export function applyNoteOps(state, ops, { shown, turns }) {
     // общий факт переписывается только тем, что тоже известно всем
     if (allSaw && (!old.owners.includes(GENERAL) || owners.includes(GENERAL))) {
       const next = [...new Set([...old.owners, ...owners])];
-      Object.assign(old, { text: text || old.text, priority: clamp(op.priority), owners: next, seq: nextSeq(state), time: state.game.timeMinutes, manual: false });
+      Object.assign(old, { text: text || old.text, priority: clamp(op.priority), owners: next, seq: nextSeq(state), time: state.game.timeMinutes, manual: false, kind: op.kind ?? old.kind, ...(turn?.turnId ? { turnId: turn.turnId } : {}) });
       done.push(`изменено: [${old.priority}] ${old.text}`);
     } else {
-      const note = addNote(state, { text, priority: op.priority, owners: owners.length ? owners : [MASTER] });
+      const note = addNote(state, { text, priority: op.priority, owners: owners.length ? owners : [MASTER], kind: op.kind ?? "fact", turnId: turn?.turnId });
       if (note) done.push(`добавлено: [${note.priority}] ${note.text}`);
     }
   }

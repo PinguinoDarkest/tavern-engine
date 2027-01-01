@@ -264,7 +264,7 @@ test("метка /think, схема в запросе и повтор без н�
   assert.equal(reply.usage.total_tokens, 7);
 });
 
-const note = (extra) => ({ id: "new", turn: 1, remove: false, owners: ["agata_krum"], text: "Бомбур сознался {{user}}, что украл окорок.", priority: 9, ...extra });
+const note = (extra) => ({ id: "new", turn: 1, kind: "fact", remove: false, owners: ["agata_krum"], text: "Бомбур сознался {{user}}, что украл окорок.", priority: 9, ...extra });
 
 test("заметки: летописец добавляет, потом сверяет и меняет по id; чужой NPC их не видит", async () => {
   const state = createState();

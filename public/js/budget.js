@@ -14,12 +14,19 @@ export function distributeTokens(state, context) {
   state.pipeline.context = size;
   for (const [name, [share, low, high]] of Object.entries(SHARES)) {
     const role = state.pipeline.roles[name];
-    if (!role) continue;
+    if (!role || role.manual) continue;
     const base = Math.max(low, Math.min(high, size * share));
     role.maxTokens = step(Math.min(size / 4, base * (role.think ? 2 : 1)));
   }
   state.maxTokens = step(Math.max(768, Math.min(4096, size * 0.125)));
   return size;
+}
+
+/** Что не так с ручными лимитами: ответ роли не должен занимать больше половины контекста. */
+export function budgetWarnings(state) {
+  const { context, roles } = state.pipeline;
+  if (!context) return [];
+  return Object.entries(roles).filter(([, r]) => r.maxTokens > context / 2).map(([name]) => name);
 }
 
 /** Грубая оценка для русского текста: около двух с половиной символов на токен. */
