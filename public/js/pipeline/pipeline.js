@@ -16,10 +16,10 @@ import { cleanName, addNpc, findCharacter } from "../character-registry.js";
 import { serializeBlocks } from "../dialogue-parser.js";
 import { setTurnStatus } from "../turns.js";
 import { guardTurn, discardTurn } from "../turn-guard.js";
+import { advanceWorld, assignTask, scheduleEvent, activeTask, durationOf } from "./clock.js";
 import { fitPrompt } from "../context-fit.js";
 import { estimateTokens } from "../budget.js";
 
-export const TURN_MINUTES = 5;
 const TRACE_LIMIT = 4000;
 const clip = (v, max = TRACE_LIMIT) => {
   const text = typeof v === "string" ? v : JSON.stringify(v);
@@ -304,6 +304,7 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map(),
     // NPC сам вышел из зала: в следующих репликах он уже не участвует
     if (result.leaves && state.pipeline.masterMoves) {
       moveInScene(ctx, "npc_leave", npc.id, "сам ушёл из зала");
+      npcState(state, npc.id).holdUntil = state.game.timeMinutes + HOLD;
       ctx.events.push({ text: "Потом ты ушёл из зала.", ids: [npc.id], self: true });
     }
     // ответ на обращение идёт сразу следом; глубина цепочки считается отдельно от первичных реакций
@@ -323,7 +324,8 @@ function moveInScene(ctx, tool, id, reason) {
   });
 }
 
-const MAX_MOVES = 2; // не больше двух входов и двух выходов за ход
+const MAX_MOVES = 2;
+const HOLD = 60; // минут после входа или выхода по сюжету расписание NPC не действует // не больше двух входов и двух выходов за ход
 
 /** Мастер игры: ведёт сюжет, создаёт события, вводит и выводит NPC, даёт задачу режиссёру. */
 async function runMaster(ctx, { event, addressed }) {
@@ -364,6 +366,12 @@ async function runMaster(ctx, { event, addressed }) {
   }
   state.plot = plan.plot.trim().slice(0, 1200) || state.plot;
   state.current = plan.scene.trim().slice(0, 700) || state.current;
+  for (const task of plan.tasks.slice(0, 3)) {
+    if (task.npc_id !== "none" && task.npc_id !== addressed?.id) assignTask(state, { npc: task.npc_id, what: task.what, minutes: task.minutes });
+  }
+  for (const item of plan.later.slice(0, 3)) {
+    if (item.in_minutes > 0) scheduleEvent(state, { at: state.game.timeMinutes + item.in_minutes, text: item.what });
+  }
 
   const room = () => presentNpcs(state).map((c) => c.id);
   const scene = (id, text) => {
@@ -379,6 +387,7 @@ async function runMaster(ctx, { event, addressed }) {
     const how = move.how.trim() || `${npc.name} уходит.`;
     scene("leave", how); // уходящий ещё в зале и знает, как он ушёл
     moveInScene(ctx, "npc_leave", npc.id, how);
+    npcState(state, npc.id).holdUntil = state.game.timeMinutes + HOLD; // расписание не вернёт его тут же
   }
 
   const arrivals = new Map();
@@ -386,6 +395,7 @@ async function runMaster(ctx, { event, addressed }) {
     if (!absent.includes(move.npc_id) || arrivals.has(move.npc_id)) continue;
     if (!moveInScene(ctx, "npc_enter", move.npc_id, move.how || "входит в зал").ok) continue;
     const npc = findCharacter(state.characters, move.npc_id);
+    npcState(state, npc.id).holdUntil = state.game.timeMinutes + HOLD;
     const how = move.how.trim() || `${npc.name} появляется.`;
     scene("enter", how); // что было до прихода, новенький не знает
     arrivals.set(npc.id, `Ты только что появился здесь. ${how}`);
@@ -399,7 +409,7 @@ const BACKGROUND_EVENTS = 3;
 async function runBackground(ctx, { event }) {
   const { state, canon, caller, beats, item } = ctx;
   const busy = new Set(beats.filter((b) => b.npc).map((b) => b.npc.id));
-  const extras = presentNpcs(state).filter((c) => !busy.has(c.id) && c.id !== ctx.addressedId);
+  const extras = presentNpcs(state).filter((c) => !busy.has(c.id) && c.id !== ctx.addressedId && !activeTask(state, c.id));
   const earlier = state.messages.filter((m) => m !== item && m.background).slice(-2).map((m) => m.background).join("\n");
   let answer;
   try {
@@ -689,9 +699,12 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     else if (problems.length) item.notices.push(`Проверка: остались нарушения (${problems.map((p) => p.issue).join("; ")})`);
 
     if (state.toolSettings.enabled) {
-      const time = executeTool(state, { tool: "advance_time", args: { minutes: TURN_MINUTES } }, { ...ctx.toolOptions, source: "движок" });
+      const time = executeTool(state, { tool: "advance_time", args: { minutes: durationOf(claim) } }, { ...ctx.toolOptions, source: "движок" });
       if (!time.ok) item.notices.push(summarize(time));
     }
+    // мир догоняет новое время: события, конец задач, расписания — без запросов к модели
+    const passed = advanceWorld(state, { move: (id, present, reason) => moveInScene(ctx, present ? "npc_enter" : "npc_leave", id, reason).ok });
+    ctx.events.push(...passed);
     commitMemories(state, ctx.events, { turnId: item.turnId });
     item.events = ctx.events.map(({ text, ids }) => ({ text: clip(text, 400), ids }));
     item.presentIds = witnessesOf(ctx.events);
@@ -700,7 +713,7 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     if (calls.total) item.stages.push({ stage: "check", label: "Вызовы NPC", attempt: 1, calls, parsed: `первичных ${calls.primary}, всего ${calls.total}, максимальная глубина ${calls.maxDepth}, ошибок ${calls.failed}` });
     guard.commit();
     committed = true;
-    finish(layout(beats, texts));
+    finish([...layout(beats, texts), ...passed.map((e) => ({ type: "narration", content: e.text }))]);
     await chronicle(ctx);
     onChange();
   } catch (error) {

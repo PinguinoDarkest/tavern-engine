@@ -19,7 +19,8 @@ export const SCHEMAS = {
     difficulty: oneOf(Object.keys(DIFFICULTY)),
     auto: oneOf(["success", "failure"]),
     harm: oneOf(["none", "light", "medium", "heavy"]),
-    hidden: bool
+    hidden: bool,
+    duration: oneOf(["instant", "short", "talk", "task", "long", "night"])
   }),
   director: ({ npcs }) => object({
     reactions: list(object({ npc_id: oneOf(npcs), order: { type: "integer" }, task: str }))
@@ -30,7 +31,9 @@ export const SCHEMAS = {
     event: str,
     enter: list(object({ npc_id: oneOf(["none", ...absent]), how: str })),
     leave: list(object({ npc_id: oneOf(["none", ...present]), how: str })),
-    director_task: str
+    director_task: str,
+    tasks: list(object({ npc_id: oneOf(["none", ...present]), what: str, minutes: { type: "integer" } })),
+    later: list(object({ in_minutes: { type: "integer" }, what: str }))
   }),
   actor: ({ others }) => object({
     action: str,

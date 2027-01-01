@@ -8,6 +8,7 @@ import { normalizeNotes } from "./pipeline/notes.js";
 import { ROLES } from "./pipeline/roles.js";
 import { TEST_SCENE } from "./test-scene.js";
 import { restoreWorld } from "./undo.js";
+import { normalizeWorld } from "./pipeline/clock.js";
 import { discardTurn } from "./turn-guard.js";
 import { TURN_STATUSES, addMissingTurns, attachMessage, currentTurnNumber } from "./turns.js";
 
@@ -84,6 +85,7 @@ export function createState() {
     noteSeq: 0,
     plot: "",
     current: "",
+    world: { seq: 0, events: [], tasks: [] },
     worldRules: "",
     hero: normalizeHero(),
     model: "",
@@ -203,6 +205,7 @@ export function normalizeState(saved) {
   state.noteSeq = Number.isInteger(saved.noteSeq) ? saved.noteSeq : 0;
   state.hero = normalizeHero(saved.hero);
   state.worldRules = typeof saved.worldRules === "string" ? saved.worldRules.slice(0, 2000) : "";
+  state.world = normalizeWorld(saved.world);
   state.current = typeof saved.current === "string" ? saved.current.slice(0, 700) : "";
   state.plot = typeof saved.plot === "string" ? saved.plot.slice(0, 1200) : "";
   state.journal = (Array.isArray(saved.journal) ? saved.journal : [])

@@ -4,6 +4,7 @@ import { element } from "../dialogue-renderer.js";
 import { findCharacter } from "../character-registry.js";
 import { ROLES } from "./roles.js";
 import { distributeTokens, budgetWarnings } from "../budget.js";
+import { parseSchedule, formatSchedule, pendingList, cancelEvent, stopTask } from "./clock.js";
 import { npcState, STATE_FIELDS } from "./world.js";
 import { GENERAL, MASTER, LIMITS as NOTES, byPriority, addNote, isShared } from "./notes.js";
 
@@ -176,6 +177,12 @@ export function stateEditor(state, id, data, changed) {
     box.append(field);
   };
   for (const [key, title] of STATE_FIELDS) input(title, data[key], (v) => { data[key] = v; });
+  const plan = element("textarea");
+  Object.assign(plan, { rows: 4, value: formatSchedule(data.schedule), placeholder: "08:00-12:00 | зал | разливает пиво\n23:00-07:00 | комната | спит" });
+  plan.addEventListener("change", () => { data.schedule = parseSchedule(plan.value); plan.value = formatSchedule(data.schedule); delete data.holdUntil; changed(); });
+  const planField = element("div", "field");
+  planField.append(element("label", "", "Расписание: время | место | занятие («зал» — здесь, с игроком)"), plan);
+  box.append(planField);
   for (const other of state.characters.filter((c) => c.id !== id && (c.type === "player" || npcState(state, c.id).present))) {
     const target = other.type === "player" ? "player" : other.id;
     input(`Отношение к «${other.name}» (пусто — нейтрально)`, data.relations?.[target], (v) => {
@@ -212,7 +219,17 @@ export function renderPlot(container, state, changed) {
   laws.addEventListener("change", () => { state.worldRules = laws.value.trim(); changed(); });
   const lawsField = element("div", "field");
   lawsField.append(element("label", "", "Постоянные правила мира"), laws);
-  container.replaceChildren(lawsField, field, plot);
+  const pending = element("ul", "scene-notes");
+  for (const entry of pendingList(state)) {
+    const item = element("li", "", `${entry.text} `);
+    const cancel = element("button", "button button-quiet", "✕");
+    cancel.type = "button";
+    cancel.title = "Отменить";
+    cancel.addEventListener("click", () => { (entry.kind === "task" ? stopTask : cancelEvent)(state, entry.id); changed(); renderPlot(container, state, changed); });
+    item.append(cancel);
+    pending.append(item);
+  }
+  container.replaceChildren(lawsField, field, plot, ...(pending.childElementCount ? [element("h4", "", "Дела и ожидаемые события"), pending] : []));
 }
 
 const ownerName = (state, id) => ({ [GENERAL]: "все", [MASTER]: "только мастер" })[id] ?? findCharacter(state.characters, id)?.name ?? id;

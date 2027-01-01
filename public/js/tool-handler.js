@@ -5,6 +5,7 @@ import { addNpc, findCharacter } from "./character-registry.js";
 import { fitHistory } from "./budget.js";
 import { npcState, presentNpcs, commitMemories, turnRecord, witnessesOf } from "./pipeline/world.js";
 import { guardTurn, discardTurn } from "./turn-guard.js";
+import { advanceWorld } from "./pipeline/clock.js";
 import { addresses } from "./names.js";
 import { ToolError, rollDice, rollCheck, getHealth, applyDamage, heal, describeTime, advanceTime, randomDie, statusText } from "./game-tools.js";
 import { buildSystemPrompt, substitute, withReminder } from "./prompt.js";
@@ -337,9 +338,15 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
   delete item.events;
   // Память NPC: сообщение игрока слышали те, кто был в начале хода, ответ — кто остался в конце.
   const commit = () => {
+    // время двигает инструмент advance_time; здесь мир догоняет его: события, задачи, расписания
+    const passed = advanceWorld(state, {
+      move: (id, present, reason) => executeTool(state, { tool: present ? "npc_enter" : "npc_leave", args: { npc: id, reason: String(reason).slice(0, 190) } }, { ...toolOptions, source: "движок", turnId: turn?.id }).ok
+    });
+    for (const e of passed) item.blocks.push({ type: "narration", content: e.text });
     const events = [
       { text: `Игрок: ${clip(userText)}`, ids: startIds, player: true },
-      { text: `Мастер: ${clip(texts.join(" "))}`, ids: presentNpcs(state).map((c) => c.id) }
+      { text: `Мастер: ${clip(texts.join(" "))}`, ids: presentNpcs(state).map((c) => c.id) },
+      ...passed
     ];
     commitMemories(state, events, { turnId: item.turnId });
     item.events = events.map(({ text, ids }) => ({ text, ids }));

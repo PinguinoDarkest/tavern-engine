@@ -21,6 +21,7 @@ scene: 1–3 Russian sentences describing where things stand right now (place, w
 event: something new that happens in the world this turn, one Russian sentence, or empty. Most turns it is empty; introduce one when the scene stalls or the plot calls for it. Never decide anything for the player's character and do not reveal secrets directly.
 enter: characters who arrive now; leave: characters who go away now. how: one Russian sentence describing it. You control who is in the room, so use these lists: whenever the player calls, sends for or dismisses someone, whenever your event or the recent history shows a person arriving or going elsewhere, and whenever the plot needs a new face, list them. A person mentioned as coming in or leaving who is not in these lists does not actually move. Otherwise leave both empty.
 The opening scene is only how the story started; it is not repeated and may no longer be true.
+tasks: only when an NPC really starts a job that takes time (what — short, in Russian; minutes). later: things that will happen on their own after in_minutes (a delivery, a visitor, the stew is ready). Usually both are empty.
 director_task: what the NPC reactions should achieve now, one Russian sentence, or empty.
 ${JSON_ONLY}`,
 
@@ -42,6 +43,7 @@ target_id: whom or what the action is aimed at, or "none".
 needs_check: true only if an attempted action is uncertain and failure matters. Talking, looking around, walking, ordinary chores: false.
 If needs_check is false, auto says whether it simply works (success) or is impossible (failure).
 harm: damage this attempt could do to the target (none for harmless actions).
+duration: how long it takes in the game world: instant (a glance), short, talk (a few lines), task (about half an hour), long (hours of work), night (sleep).
 hidden: true only if the player tries to do it unnoticed, or whispers. For a whisper set target_id to the one who should hear it.
 ${JSON_ONLY}`,
 

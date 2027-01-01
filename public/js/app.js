@@ -20,6 +20,7 @@ import { applyHero } from "./hero.js";
 import { distributeTokens } from "./budget.js";
 import { heroDialog } from "./hero-ui.js";
 import { rename } from "./names.js";
+import { normalizeWorld } from "./pipeline/clock.js";
 import { mergeCards } from "./pipeline/cards.js";
 
 const $ = (id) => document.getElementById(id);
@@ -605,6 +606,7 @@ $("clear-chat").addEventListener("click", () => {
   state.current = "";
   delete state.undo;
   delete state.replay;
+  state.world = normalizeWorld();
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
   persist();
   renderHistory();
@@ -623,6 +625,7 @@ $("new-session").addEventListener("click", () => {
   state.current = "";
   delete state.undo;
   delete state.replay;
+  state.world = normalizeWorld();
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
   syncSettings();
   renderHistory();

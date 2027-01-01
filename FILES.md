@@ -19,6 +19,7 @@
 - public/js/turn-guard.js — ход как транзакция: откат при сбое, сохранённые броски
 - public/js/names.js — сопоставление имён из текста с персонажами, переименование
 - public/js/context-fit.js — запрос роли умещается в контекст модели
+- public/js/pipeline/clock.js — время: длительности, очередь событий, расписания, задачи
 - public/js/turns.js
 - tests/dialogue.test.js
 - tests/turns.test.js

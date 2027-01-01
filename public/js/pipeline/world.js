@@ -127,6 +127,8 @@ export function normalizeNpcs(saved) {
       ...Object.fromEntries(STATE_FIELDS.map(([key]) => [key, short(npc[key])])),
       relations: Object.fromEntries(Object.entries(npc.relations && typeof npc.relations === "object" ? npc.relations : {}).map(([k, v]) => [k, short(v)]).filter(([, v]) => v)),
       memories: (Array.isArray(npc.memories) ? npc.memories : []).filter((m) => typeof m === "string").slice(-MEMORY_LIMIT),
+      ...(Array.isArray(npc.schedule) ? { schedule: npc.schedule.filter((s) => s && Number.isInteger(s.from) && Number.isInteger(s.to) && typeof s.place === "string").slice(0, 12) } : {}),
+      ...(Number.isFinite(npc.holdUntil) ? { holdUntil: npc.holdUntil } : {}),
       longTerm: (Array.isArray(npc.longTerm) ? npc.longTerm : []).filter((m) => m && typeof m.text === "string").slice(-LONG_LIMIT)
         .map((m) => ({ text: m.text.slice(0, 600), time: Number(m.time) || 0, weight: Number(m.weight) || IMPORTANT, ...(typeof m.turnId === "string" ? { turnId: m.turnId } : {}) }))
     };
@@ -136,7 +138,7 @@ export function normalizeNpcs(saved) {
 
 /** Новая игра: состав сцены остаётся, всё накопленное сбрасывается. */
 export function resetNpcs(state) {
-  for (const [id, npc] of Object.entries(state.npcs)) state.npcs[id] = { present: npc.present, mood: "", place: "", busy: "", look: "", relations: {}, memories: [], longTerm: [] };
+  for (const [id, npc] of Object.entries(state.npcs)) state.npcs[id] = { present: npc.present, mood: "", place: "", busy: "", look: "", relations: {}, memories: [], longTerm: [], ...(npc.schedule?.length ? { schedule: npc.schedule } : {}) };
 }
 
 /** Предложение лицедея: пустая строка — без изменений, «нейтрально» убирает отношение из списка. */
