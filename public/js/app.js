@@ -13,7 +13,7 @@ import { runPipeline } from "./pipeline/pipeline.js";
 import { renderScene } from "./scene-panel.js";
 import { takeSnapshot, canUndo, undoTurn } from "./undo.js";
 import { connectionPanel } from "./connection.js";
-import { stageIndicator, stagesView, trimStages, renderRoles, renderCast, renderPlot, renderNotes, stateEditor, npcNotes } from "./pipeline/ui.js";
+import { stageIndicator, stagesView, trimStages, usageLine, renderRoles, renderCast, renderPlot, renderNotes, stateEditor, npcNotes } from "./pipeline/ui.js";
 import { cardCatalog, setPresent, portraitImage } from "./pipeline/card-editor.js";
 import { resetNpcs, npcState, cardFor, recall } from "./pipeline/world.js";
 import { applyHero } from "./hero.js";
@@ -658,6 +658,7 @@ $("export-chat").addEventListener("click", () => {
     }).join("\n\n") || message.content;
     const who = message.role === "user" ? resolveSpeaker(state.characters, "player").name : "Мастер";
     lines.push(`## ${who}`, "", body, "");
+    if (message.usage) lines.push(`> ${usageLine(message)}`, "");
   }
   const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);

@@ -121,7 +121,7 @@ function createAccumulator() {
  */
 export async function requestCompletion({
   messages, model, temperature, maxTokens, stream = true, signal, onUpdate = () => {},
-  schema = null, fetchImpl = (...args) => fetch(...args)
+  schema = null, fetchImpl = (...args) => fetch(...args), mayRetry = () => true
 }) {
   const format = schema ? { response_format: { type: "json_schema", json_schema: { name: "reply", strict: true, schema } } } : {};
   let response;
@@ -140,7 +140,7 @@ export async function requestCompletion({
   if (!response.ok) {
     const detail = await response.text();
     // Сервер или модель без structured output: тот же запрос без схемы, формат проверит движок.
-    if (schema && response.status === 400 && /response_format|json_schema|schema|grammar|structured/i.test(detail)) {
+    if (schema && response.status === 400 && /response_format|json_schema|schema|grammar|structured/i.test(detail) && mayRetry()) {
       const reply = await requestCompletion({ messages, model, temperature, maxTokens, stream, signal, onUpdate, fetchImpl });
       return { ...reply, schemaDropped: true };
     }

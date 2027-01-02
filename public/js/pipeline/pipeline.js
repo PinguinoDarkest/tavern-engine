@@ -38,17 +38,28 @@ class LimitError extends Error {}
 /** Вызов роли: настройки роли, JSON-схема, повтор при негодном ответе, запись в журнал этапов. */
 function createCaller({ state, item, request, onStage }) {
   const { roles, limits } = state.pipeline;
-  let used = 0;
-  let outside = 0; // летописец: ровно один вызов (с повтором) сверх лимита, рекурсии из него нет
-  const canSpend = (reserve = 0) => used < limits.llmCalls - reserve;
+  // Учёт хода для диагностики. Летописец считается отдельно: он идёт после хода и в лимит не входит.
+  const usage = { limit: limits.llmCalls, used: 0, outside: 0, retries: 0, ms: 0, byRole: {}, refused: [] };
+  item.usage = usage;
+  const noSchema = new Set(); // модели, чей сервер отклонил схему: не тратим на это второй запрос за ход
+  const canSpend = (reserve = 0) => usage.used < limits.llmCalls - reserve;
+  const refuse = (role) => { if (!usage.refused.includes(role)) usage.refused.push(role); };
+  // Обязательное до конца хода: нарратор и его исправление; при включённой проверке — ещё и она, дважды.
+  const tail = () => (limits.retries ? 2 : 1) * (state.pipeline.verifier ? 2 : 1);
 
   async function call(role, { prompt = PROMPTS[role], user, schema, stage = ROLES[role]?.stage, label = ROLES[role]?.title, settings = role, reserve = 0, unlimited = false, meta = {} }) {
     const config = roles[settings];
     let note = "";
     for (let attempt = 1; attempt <= limits.retries + 1; attempt++) {
-      if (unlimited) outside++;
-      else if (!canSpend(reserve)) throw new LimitError(`Достигнут лимит запросов за ход (${limits.llmCalls})`);
-      else used++;
+      const take = () => {
+        if (unlimited) usage.outside++;
+        else if (!canSpend(reserve)) { refuse(role); return false; }
+        else usage.used++;
+        usage.byRole[role] = (usage.byRole[role] ?? 0) + 1;
+        return true;
+      };
+      if (!take()) throw new LimitError(`Достигнут лимит запросов за ход (${limits.llmCalls})`);
+      if (attempt > 1) usage.retries++;
       onStage(stage);
       const system = `${prompt}\n${config.think ? "/think" : "/no_think"}`;
       const context = state.pipeline.context;
@@ -58,7 +69,7 @@ function createCaller({ state, item, request, onStage }) {
         { role: "system", content: system },
         { role: "user", content: note ? `${fitted.text}\n\n${note}` : fitted.text }
       ];
-      const record = { stage: role, label, attempt, ...meta, request: clip(`${messages[0].content}\n\n---\n\n${messages[1].content}`) };
+      const record = { stage: role, label, attempt, requests: 1, ...meta, request: clip(`${messages[0].content}\n\n---\n\n${messages[1].content}`) };
       if (context) record.budget = { context, reply: config.maxTokens, input: estimateTokens(system) + estimateTokens(messages[1].content) };
       const budgetNote = [fitted.cut.length && `не влезло в контекст, сокращено: ${fitted.cut.join("; ")}`, fitted.over && "обязательная часть больше доступного места — увеличьте контекст или уменьшите ответ роли"].filter(Boolean).join(". ");
       if (budgetNote) record.note = budgetNote;
@@ -68,9 +79,13 @@ function createCaller({ state, item, request, onStage }) {
       const watchdog = new AbortController();
       const timer = setTimeout(() => watchdog.abort(), limits.timeoutSec * 1000);
       try {
-        reply = await request({ messages, schema, model: config.model, temperature: config.temperature, maxTokens: config.maxTokens, signal: watchdog.signal });
+        reply = await request({
+          messages, schema: noSchema.has(config.model) ? null : schema, model: config.model, temperature: config.temperature, maxTokens: config.maxTokens, signal: watchdog.signal,
+          mayRetry: () => { const ok = take(); if (ok) { usage.retries++; record.requests++; noSchema.add(config.model); } return ok; }
+        });
       } catch (error) {
         record.ms = Date.now() - started;
+        usage.ms += record.ms;
         if (watchdog.signal.aborted) { // необязательные роли пропускаются, как при негодном ответе
           record.error = `нет ответа за ${limits.timeoutSec} с`;
           throw Object.assign(new Error(`${label}: ${record.error}`), { badFormat: true });
@@ -83,9 +98,11 @@ function createCaller({ state, item, request, onStage }) {
         clearTimeout(timer);
       }
       record.ms = Date.now() - started;
+      usage.ms += record.ms;
       record.raw = clip(reply.content);
       if (reply.reasoning) record.reasoning = clip(reply.reasoning, 1500);
       if (reply.usage) record.tokens = reply.usage.total_tokens;
+      if (reply.schemaDropped) noSchema.add(config.model);
       if (reply.schemaDropped) record.note = [record.note, "сервер отклонил JSON-схему, запрос повторён без неё"].filter(Boolean).join(". ");
       const value = parseJson(reply.content);
       const error = value === undefined ? "ответ не является JSON" : checkSchema(value, schema);
@@ -97,7 +114,7 @@ function createCaller({ state, item, request, onStage }) {
     failure.badFormat = true;
     throw failure;
   }
-  return { call, canSpend, get used() { return used + outside; } };
+  return { call, canSpend, refuse, tail, refused: usage.refused };
 }
 
 /**
@@ -165,7 +182,7 @@ async function playActor(ctx, { npc, task, event, heard, meta }) {
   const answer = await caller.call("actor", {
     stage: `${npc.name} думает`,
     label: `Лицедей: ${npc.name}`,
-    reserve: 1,
+    reserve: ctx.caller.tail() + (meta.depth ? ctx.pending : 0),
     meta,
     schema: SCHEMAS.actor({ others: others.map((c) => c.id) }),
     user: compose(
@@ -219,7 +236,7 @@ async function direct(ctx, { event, addressed, present, masterTask = "" }) {
   if (present.length === 1) return fallback(); // выбирать не из кого
   try {
     return await caller.call("director", {
-      reserve: 2,
+      reserve: caller.tail() + 1,
       schema: SCHEMAS.director({ npcs: present.map((c) => c.id) }),
       user: compose(
         section("Место", situation(state)),
@@ -241,7 +258,7 @@ async function direct(ctx, { event, addressed, present, masterTask = "" }) {
     });
   } catch (error) {
     if (error.name === "AbortError") throw error; // необязательная роль: любой другой сбой не роняет ход
-    ctx.item.notices.push("Режиссёр не справился — участников выбрал движок");
+    if (!(error instanceof LimitError)) ctx.item.notices.push("Режиссёр не справился — участников выбрал движок");
     return fallback();
   }
 }
@@ -265,9 +282,16 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map(),
     order = Math.max(order, reaction.order);
     const npc = present.find((c) => c.id === reaction.npc_id);
     if (!npcState(state, npc.id).present) continue; // уже ушёл
-    if (!caller.canSpend(1)) { item.notices.push(`Лимит запросов: не сыграно реакций — ${queue.length - i}`); break; }
     let result;
     const depth = reaction.depth ?? 0;
+    // ответ по цепочке уступает ещё не сыгранным первичным реакциям и фону
+    ctx.pending = depth ? queue.slice(i + 1).filter((r) => !r.depth).length + (state.pipeline.background ? 1 : 0) : 0;
+    if (!caller.canSpend(caller.tail() + ctx.pending)) {
+      caller.refuse("actor");
+      if (depth) continue;
+      item.notices.push(`Лимит запросов: не сыграно реакций — ${queue.length - i}`);
+      break;
+    }
     count.total++;
     if (!depth) count.primary++;
     count.maxDepth = Math.max(count.maxDepth, depth);
@@ -278,7 +302,7 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map(),
         heard: heardBefore.filter((b) => b.ids.includes(npc.id)).map((b) => `${b.name}: ${b.action}${b.speech ? ` — «${b.speech}»` : ""}`).join("\n")
       });
     } catch (error) {
-      if (!error.badFormat) throw error;
+      if (!error.badFormat && !(error instanceof LimitError)) throw error;
       count.failed++;
       item.notices.push(error.message);
       continue;
@@ -350,7 +374,7 @@ async function runMaster(ctx, { event, addressed }) {
   let plan;
   try {
     plan = await caller.call("master", {
-      reserve: 2,
+      reserve: caller.tail() + 1,
       schema: SCHEMAS.master({ absent, present: moves ? present.map((c) => c.id) : [] }),
       user: compose(
         section("Стартовый сюжет и факты о месте (так всё начиналось)", substitute(state.systemPrompt, state.characters)),
@@ -440,7 +464,7 @@ async function runBackground(ctx, { event }) {
   let answer;
   try {
     answer = await caller.call("background", {
-      reserve: 1,
+      reserve: caller.tail(),
       schema: SCHEMAS.background({ who: extras.map((c) => c.id) }),
       user: compose(
         section("Место", situation(state)),
@@ -500,7 +524,8 @@ async function narrate(ctx) {
   for (let round = 0; round <= limits.retries; round++) {
     if (!caller.canSpend()) break;
     try {
-      texts = toMap(await caller.call("narrator", { schema, user: note ? `${user}\n\n${note}` : user, ...(round ? { stage: "Бьём поэта за ошибки" } : {}) }));
+      // повтор из-за формата не должен съедать место проверки
+      texts = toMap(await caller.call("narrator", { schema, reserve: verifier ? 1 : 0, user: note ? `${user}\n\n${note}` : user, ...(round ? { stage: "Бьём поэта за ошибки" } : {}) }));
     } catch (error) {
       if (!error.badFormat && !(error instanceof LimitError)) throw error;
       item.notices.push(error.message);
@@ -736,7 +761,8 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
       hurt: claim.harm !== "none" && succeeded(resolved.outcome) && claim.target_id !== "none" ? [claim.target_id] : []
     });
 
-    const master = state.pipeline.master && caller.canSpend(2)
+    if (state.pipeline.master && !caller.canSpend(caller.tail() + 1)) caller.refuse("master");
+    const master = state.pipeline.master && caller.canSpend(caller.tail() + 1)
       ? await runMaster(ctx, { event: unnoticed ? `${event} (никто этого не заметил)` : whisper ? `${event} (шёпотом, слышит только ${addressed.name})` : event, addressed })
       : { task: "", arrivals: new Map(), happened: "" };
     ctx.publish();
@@ -753,7 +779,8 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
         : await direct(ctx, { event: seen || [...master.arrivals.values()].join(" "), addressed, present: actors, masterTask: master.task });
       await runActors(ctx, { reactions: plan.reactions, present: actors, event: whisper ? `${event} (шёпотом, только тебе)` : seen, arrivals: master.arrivals, by: only ? "обращение игрока" : "режиссёр" });
     }
-    if (state.pipeline.background && caller.canSpend(1)) {
+    if (state.pipeline.background && !caller.canSpend(caller.tail())) caller.refuse("background");
+    if (state.pipeline.background && caller.canSpend(caller.tail())) {
       await runBackground(ctx, { event: [claim.kind === "action" && !unnoticed ? event : "", master.happened].filter(Boolean).join(" ") });
     }
 
@@ -777,6 +804,7 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     item.events = ctx.events.map(({ text, ids }) => ({ text: clip(text, 400), ids }));
     item.presentIds = witnessesOf(ctx.events);
     item.record = turnRecord(ctx.events, { player: userText, time: clock(state) });
+    if (caller.refused.length) item.notices.push(`Лимит запросов за ход (${state.pipeline.limits.llmCalls}): пропущено — ${caller.refused.map((r) => ROLES[r]?.title ?? r).join(", ")}`);
     if (claim.kind === "action") addStory(state, `${clock(state)} ${summary} ${resolved.facts.join(" ")}`);
     const calls = ctx.npcCalls;
     if (calls.total) item.stages.push({ stage: "check", label: "Вызовы NPC", attempt: 1, calls, parsed: `первичных ${calls.primary}, всего ${calls.total}, максимальная глубина ${calls.maxDepth}, ошибок ${calls.failed}` });

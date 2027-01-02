@@ -352,6 +352,9 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
   const thoughts = [];
   let used = 0;
   let finalRound = false;
+  // диагностика моно-режима; его цикл ограничен maxCalls + 2 ≤ 12 запросами
+  item.stages = [];
+  item.usage = { limit: maxCalls + 2, used: 0, outside: 0, retries: 0, ms: 0, byRole: {}, refused: [] };
   let live = { content: "", reasoning: "" };
   if (turn) setTurnStatus(state, turn, "generating");
   const userText = [...state.messages].reverse().find((m) => m.role === "user" && m.turnId === item.turnId)?.content ?? "";
@@ -400,10 +403,22 @@ export async function runTurn({ state, item, turn = null, request, onChange = ()
     for (let round = 0; round <= maxCalls + 1; round++) {
       live = { content: "", reasoning: "" };
       const messages = withReminder(mergeTurns(buildApiMessages(state, { current: item }).concat(item.apiTurns)), state.characters);
-      const reply = await request(messages, (view) => {
-        live = view;
-        refresh(enabled ? visibleWhileStreaming(view.content) : view.content);
-      });
+      const record = { stage: "mono", label: "Мастер (моно)", attempt: 1 };
+      item.stages.push(record);
+      item.usage.used++;
+      item.usage.byRole.mono = item.usage.used;
+      const started = Date.now();
+      let reply;
+      try {
+        reply = await request(messages, (view) => {
+          live = view;
+          refresh(enabled ? visibleWhileStreaming(view.content) : view.content);
+        });
+      } finally {
+        record.ms = Date.now() - started;
+        item.usage.ms += record.ms;
+      }
+      if (reply.usage) record.tokens = reply.usage.total_tokens;
       thoughts.push(reply.reasoning);
       live = { content: "", reasoning: "" };
       if (reply.finishReason === "length") item.notices.push("Ответ обрезан: достигнут лимит токенов");

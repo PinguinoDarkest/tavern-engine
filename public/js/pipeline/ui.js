@@ -38,18 +38,33 @@ export function stageIndicator() {
   };
 }
 
+/** Нагрузка на модель за ход одной строкой: для журнала этапов и выгрузки диалога. */
+export function usageLine(item) {
+  const { usage } = item;
+  const calls = (item.stages ?? []).filter((s) => s.stage !== "check");
+  const seconds = ((usage?.ms ?? calls.reduce((sum, s) => sum + (s.ms ?? 0), 0)) / 1000).toFixed(1);
+  if (!usage) return `запросов ${calls.length} · ${seconds} с`;
+  const name = (role) => ROLES[role]?.title ?? "Мастер (моно)";
+  return [
+    `запросов ${usage.used} из ${usage.limit}${usage.outside ? ` (+ Летописец ${usage.outside})` : ""}`,
+    `${seconds} с`,
+    usage.retries && `повторов ${usage.retries}`,
+    usage.refused.length && `не хватило лимита: ${usage.refused.map(name).join(", ")}`,
+    Object.entries(usage.byRole).map(([role, n]) => `${name(role)} ${n}`).join(", ")
+  ].filter(Boolean).join(" · ");
+}
+
 export function stagesView(item) {
   const calls = item.stages.filter((s) => s.stage !== "check");
-  const ms = calls.reduce((sum, s) => sum + (s.ms ?? 0), 0);
   const tokens = calls.reduce((sum, s) => sum + (s.tokens ?? 0), 0);
   const root = element("details", "stages");
-  root.append(element("summary", "", `Этапы хода: запросов ${calls.length} · ${(ms / 1000).toFixed(1)} с${tokens ? ` · ${tokens} ток.` : ""}`));
+  root.append(element("summary", "", `Этапы хода: ${usageLine(item)}${tokens ? ` · ${tokens} ток.` : ""}`));
   // содержимое строится только при открытии: журнал большой, а перерисовок много
   root.addEventListener("toggle", () => {
     if (!root.open || root.childElementCount > 1) return;
     for (const stage of item.stages) {
       const node = element("details");
-      const info = [stage.attempt > 1 && `попытка ${stage.attempt}`, stage.ms !== undefined && `${(stage.ms / 1000).toFixed(1)} с`, stage.tokens && `${stage.tokens} ток.`, stage.error && `ошибка: ${stage.error}`];
+      const info = [stage.attempt > 1 && `попытка ${stage.attempt}`, stage.requests > 1 && `запросов ${stage.requests}`, stage.by && `вызвал: ${stage.by}`, stage.ms !== undefined && `${(stage.ms / 1000).toFixed(1)} с`, stage.tokens && `${stage.tokens} ток.`, stage.error && `ошибка: ${stage.error}`];
       node.append(element("summary", "", [stage.label, ...info].filter(Boolean).join(" · ")));
       for (const [title, value] of [["Запрос", stage.request], ["Размышления", stage.reasoning], ["Сырой ответ", stage.raw], ["Результат", stage.parsed], ["Примечание", stage.note]]) {
         if (value) node.append(element("div", "stage-title", title), element("pre", "", value));
@@ -98,7 +113,7 @@ export function renderRoles(container, state, models, changed) {
     check("Фоновая жизнь: разговоры, песни, посетители (+1 запрос)", settings.background, (v) => { settings.background = v; changed(); }),
     check("Проверка повествования моделью (+1 запрос)", settings.verifier, (v) => { settings.verifier = v; changed(); }),
     numberField("Ждать ответ модели, секунд", settings.limits.timeoutSec, { min: 30, max: 1800 }, (v) => { settings.limits.timeoutSec = v; changed(); }),
-    numberField("Предохранитель: запросов за ход", settings.limits.llmCalls, { min: 3, max: 20 }, (v) => { settings.limits.llmCalls = v; changed(); }),
+    numberField("Жёсткий лимит запросов за ход (без Летописца)", settings.limits.llmCalls, { min: 5, max: 20 }, (v) => { settings.limits.llmCalls = v; changed(); }),
     numberField("Первичных реакций NPC за ход", settings.limits.actors, { min: 1, max: 6 }, (v) => { settings.limits.actors = v; changed(); }),
     numberField("Глубина цепочки ответов между NPC", settings.limits.replyDepth, { min: 0, max: 4 }, (v) => { settings.limits.replyDepth = v; changed(); }),
     numberField("Повторов при ошибке формата", settings.limits.retries, { min: 0, max: 2 }, (v) => { settings.limits.retries = v; changed(); })

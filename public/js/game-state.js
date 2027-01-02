@@ -64,7 +64,9 @@ export function normalizePipeline(saved) {
     verifier: data.verifier === true,
     roles,
     limits: {
-      llmCalls: number(limits.llmCalls, 10, 3, 20),
+      // до 9.7 значение по умолчанию было 10: сохранённая десятка без отметки rev — это оно, а не выбор игрока
+      llmCalls: Math.max(5, number(!limits.rev && limits.llmCalls === 10 ? 12 : limits.llmCalls, 12, 1, 20)),
+      rev: 2,
       actors: number(limits.actors, 3, 1, 6),
       replyDepth: number(limits.replyDepth ?? limits.extraReactions, 1, 0, 4),
       retries: number(limits.retries, 1, 0, 2),
