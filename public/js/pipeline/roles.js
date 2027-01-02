@@ -22,6 +22,7 @@ event: something new that happens in the world this turn, one Russian sentence, 
 enter: characters who arrive now; leave: characters who go away now. how: one Russian sentence describing it. You control who is in the room, so use these lists: whenever the player calls, sends for or dismisses someone, whenever your event or the recent history shows a person arriving or going elsewhere, and whenever the plot needs a new face, list them. A person mentioned as coming in or leaving who is not in these lists does not actually move. Otherwise leave both empty.
 The opening scene is only how the story started; it is not repeated and may no longer be true.
 tasks: only when an NPC really starts a job that takes time (what — short, in Russian; minutes). later: things that will happen on their own after in_minutes (a delivery, a visitor, the stew is ready). Usually both are empty.
+new_npc: only when the story needs a person and no listed character fits (a new place, a visitor with a role). Fill it in Russian; they arrive this turn. Almost always empty.
 new_place: only when the story opens a place that is not on the map yet and leads there from here (name and one-sentence description in Russian). Almost always empty.
 director_task: what the NPC reactions should achieve now, one Russian sentence, or empty.
 ${JSON_ONLY}`,

@@ -25,12 +25,15 @@ const filled = (hero) => [...HERO_FIELDS, ...HERO_TEXTS].some(([key]) => hero[ke
 /** Полный лист — для мастера игры, нарратора и режима «моно». Пустой лист ничего не добавляет. */
 export function heroSheet(state, name) {
   const hero = state.hero;
-  if (!hero || !filled(hero)) return "";
+  // прошлое из других кампаний знает только мастер
+  const past = (state.story ?? []).filter((s) => s.campaign !== state.campaign?.id).slice(-6);
+  if (!hero || (!filled(hero) && !past.length)) return "";
   const lines = [`Имя: ${name}`];
   for (const [key, title] of HERO_FIELDS) if (hero[key].trim()) lines.push(`${title}: ${hero[key].trim()}`);
   if (hero.appearance.trim()) lines.push(`Внешность: ${hero.appearance.trim()}`);
   if (hero.about.trim()) lines.push(`О себе (NPC этого не знают, пока не увидят или не услышат): ${hero.about.trim()}`);
   lines.push(`Характеристики (модификатор): ${CHARACTERISTICS.map((c) => `${c} ${hero.stats[c]} (${signed(modifier(hero.stats[c]))})`).join(", ")}`);
+  if (past.length) lines.push(`Прошлое персонажа в других историях (здесь об этом никто не знает): ${past.map((s) => s.text).join(" ")}`);
   return lines.join("\n");
 }
 

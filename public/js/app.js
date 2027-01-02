@@ -21,6 +21,8 @@ import { distributeTokens } from "./budget.js";
 import { heroDialog } from "./hero-ui.js";
 import { rename } from "./names.js";
 import { normalizeWorld } from "./pipeline/clock.js";
+import { dropCast, withCast } from "./campaign/npcs.js";
+import { newId } from "./campaign/ids.js";
 import { defaultMap } from "./world/map.js";
 import { normalizeInventory } from "./world/items.js";
 import { mergeCards } from "./pipeline/cards.js";
@@ -269,7 +271,7 @@ const hero = heroDialog($("hero-dialog"), {
 /** Быстрый просмотр того, кто сейчас в сцене. */
 function openNpc(id) {
   const character = findCharacter(state.characters, id);
-  const card = cardFor(canon, character);
+  const card = cardFor(withCast(canon, state), character);
   const data = npcState(state, id);
   const dialog = $("npc-dialog");
   const head = element("div", "card-header");
@@ -500,7 +502,7 @@ async function sendMessage(text) {
     } else await runTurn({
       state, item, turn,
       toolOptions: {
-        findCard: (key) => canon.cards.find((c) => c.id.toLowerCase() === key || c.name.toLowerCase() === key || c.name.toLowerCase().split(" ")[0] === key)
+        findCard: (key) => withCast(canon, state).cards.find((c) => c.id.toLowerCase() === key || c.name.toLowerCase() === key || c.name.toLowerCase().split(" ")[0] === key)
       },
       request: (messages, onUpdate) => requestCompletion({
         messages, model, signal, onUpdate,
@@ -609,6 +611,8 @@ $("clear-chat").addEventListener("click", () => {
   delete state.undo;
   delete state.replay;
   state.world = normalizeWorld();
+  dropCast(state);
+  state.story = [];
   state.map = defaultMap();
   state.inv = normalizeInventory();
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются
@@ -621,6 +625,7 @@ $("clear-chat").addEventListener("click", () => {
 $("new-session").addEventListener("click", () => {
   if ((state.messages.length || state.journal.length) && !confirm("Создать новую сессию? История, здоровье, время, журнал и заметки летописца будут сброшены. Ваши заметки останутся.")) return;
   const fresh = createState();
+  state.campaign = { id: newId("c"), applied: [] }; // новая кампания; герой остаётся тем же
   Object.assign(state, { title: fresh.title, messages: [], game: fresh.game, journal: [], turns: [], currentTurn: 1 });
   // состав сцены остаётся выбранным, память и настроения — с чистого листа
   resetNpcs(state);
@@ -630,6 +635,8 @@ $("new-session").addEventListener("click", () => {
   delete state.undo;
   delete state.replay;
   state.world = normalizeWorld();
+  dropCast(state);
+  state.story = [];
   state.map = defaultMap();
   state.inv = normalizeInventory();
   state.notes = state.notes.filter((n) => n.manual); // добавленные вручную остаются

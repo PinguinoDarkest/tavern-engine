@@ -1,6 +1,6 @@
 {
   "name": "tavern-engine",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "private": true,
   "type": "module",
   "scripts": { "start": "node server.mjs", "test": "node --test" }

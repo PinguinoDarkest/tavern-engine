@@ -11,6 +11,9 @@ import { restoreWorld } from "./undo.js";
 import { normalizeWorld } from "./pipeline/clock.js";
 import { discardTurn } from "./turn-guard.js";
 import { defaultMap, normalizeMap, addPlace, nodeByName, HOME } from "./world/map.js";
+import { normalizeCast } from "./campaign/npcs.js";
+import { normalizeStory } from "./campaign/character.js";
+import { newId } from "./campaign/ids.js";
 import { normalizeInventory } from "./world/items.js";
 import { TURN_STATUSES, addMissingTurns, attachMessage, currentTurnNumber } from "./turns.js";
 
@@ -56,6 +59,7 @@ export function normalizePipeline(saved) {
     masterMoves: data.masterMoves !== false,
     chronicler: data.chronicler !== false,
     notesPick: data.notesPick === "priority" ? "priority" : "recent",
+    dynamicNpcs: data.dynamicNpcs !== false,
     notesEvery: number(data.notesEvery, 5, 1, 10),
     verifier: data.verifier === true,
     roles,
@@ -91,6 +95,10 @@ export function createState() {
     worldRules: "",
     map: defaultMap(),
     inv: normalizeInventory(),
+    campaign: { id: newId("c"), applied: [] },
+    heroId: newId("h"),
+    story: [],
+    cast: normalizeCast(),
     hero: normalizeHero(),
     model: "",
     foldBackground: true,
@@ -220,6 +228,14 @@ export function normalizeState(saved) {
   state.npcs = normalizeNpcs(saved.npcs);
   state.map = normalizeMap(saved.map);
   state.inv = normalizeInventory(saved.inv);
+  const campaign = isObject(saved.campaign) ? saved.campaign : {};
+  state.campaign = {
+    id: isString(campaign.id) && campaign.id ? campaign.id : base.campaign.id,
+    applied: Array.isArray(campaign.applied) ? campaign.applied.filter(isString) : []
+  };
+  state.heroId = isString(saved.heroId) && saved.heroId ? saved.heroId : base.heroId;
+  state.story = normalizeStory(saved.story);
+  state.cast = normalizeCast(saved.cast);
   if (!saved.map) placeNpcs(state);
   state.notes = normalizeNotes(saved.notes);
   state.noteSeq = Number.isInteger(saved.noteSeq) ? saved.noteSeq : 0;

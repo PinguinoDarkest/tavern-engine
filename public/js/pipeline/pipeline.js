@@ -17,6 +17,8 @@ import { serializeBlocks } from "../dialogue-parser.js";
 import { setTurnStatus } from "../turns.js";
 import { guardTurn, discardTurn } from "../turn-guard.js";
 import { advanceWorld, assignTask, scheduleEvent, activeTask, durationOf } from "./clock.js";
+import { withCast, createNpc, canGenerate } from "../campaign/npcs.js";
+import { addStory } from "../campaign/character.js";
 import { locationText } from "../world/describe.js";
 import { travel, itemAction, reachable } from "../world/actions.js";
 import { nodeById, addPlace } from "../world/map.js";
@@ -337,9 +339,9 @@ async function runMaster(ctx, { event, addressed }) {
   const { state, canon, caller, beats, item } = ctx;
   const present = presentNpcs(state);
   const moves = state.pipeline.masterMoves;
-  const known = new Map(npcList(state).map((c) => [c.id, c]));
+  const known = new Map(npcList(state).filter((c) => !state.cast.archived.includes(c.id)).map((c) => [c.id, c]));
   const absent = !moves ? [] : [...new Set([...known.keys(), ...canon.cards.map((c) => c.id)])]
-    .filter((id) => !present.some((c) => c.id === id) && !state.game.entities.some((e) => e.id === id && e.hp <= 0));
+    .filter((id) => !present.some((c) => c.id === id) && !state.cast.archived.includes(id) && !state.game.entities.some((e) => e.id === id && e.hp <= 0));
   const describe = (id) => {
     const card = canon.cards.find((c) => c.id === id);
     const job = String(card?.job ?? "").split(/[.;\n]/)[0].slice(0, 30);
@@ -402,7 +404,19 @@ async function runMaster(ctx, { event, addressed }) {
   }
 
   const arrivals = new Map();
-  for (const move of plan.enter.slice(0, MAX_MOVES)) {
+  const entering = [...plan.enter];
+  for (const proposal of moves && canGenerate(state) ? (plan.new_npc ?? []).slice(0, 1) : []) {
+    const made = createNpc(state, ctx.canon, proposal);
+    if (!made.ok) { item.notices.push(`Новый персонаж отклонён: ${made.error}`); continue; }
+    if (state.cast.archived.includes(made.id) || present.some((c) => c.id === made.id)) continue;
+    if (!absent.includes(made.id)) absent.push(made.id);
+    if (!made.reused) {
+      ctx.canon = withCast(ctx.canon, state);
+      item.notices.push(`Новый персонаж: ${state.cast.cards[made.id].name}`);
+    }
+    entering.unshift({ npc_id: made.id, how: "" });
+  }
+  for (const move of entering.slice(0, MAX_MOVES)) {
     if (!absent.includes(move.npc_id) || arrivals.has(move.npc_id)) continue;
     if (!moveInScene(ctx, "npc_enter", move.npc_id, move.how || "входит в зал").ok) continue;
     const npc = findCharacter(state.characters, move.npc_id);
@@ -593,6 +607,7 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
   const userText = [...state.messages].reverse().find((m) => m.role === "user" && m.turnId === item.turnId)?.content
     ?? [...state.messages].reverse().find((m) => m.role === "user")?.content ?? "";
   const beats = [];
+  canon = withCast(canon, state);
   const caller = createCaller({ state, item, request, onStage });
   const ctx = {
     state, item, canon, caller, beats, hero, message: item, userText,
@@ -762,6 +777,7 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     item.events = ctx.events.map(({ text, ids }) => ({ text: clip(text, 400), ids }));
     item.presentIds = witnessesOf(ctx.events);
     item.record = turnRecord(ctx.events, { player: userText, time: clock(state) });
+    if (claim.kind === "action") addStory(state, `${clock(state)} ${summary} ${resolved.facts.join(" ")}`);
     const calls = ctx.npcCalls;
     if (calls.total) item.stages.push({ stage: "check", label: "Вызовы NPC", attempt: 1, calls, parsed: `первичных ${calls.primary}, всего ${calls.total}, максимальная глубина ${calls.maxDepth}, ошибок ${calls.failed}` });
     guard.commit();

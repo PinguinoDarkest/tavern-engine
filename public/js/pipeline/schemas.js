@@ -32,6 +32,7 @@ export const SCHEMAS = {
     reactions: list(object({ npc_id: oneOf(npcs), order: { type: "integer" }, task: str }))
   }),
   master: ({ absent, present }) => object({
+    new_npc: list(object({ name: str, race: str, gender: str, job: str, appearance: str, character: str, background: str, reason: str })),
     new_place: list(object({ name: str, type: oneOf(NODE_TYPES), description: str, points: list(str) })),
     plot: str,
     scene: str,

@@ -6,6 +6,7 @@ import { ROLES } from "./roles.js";
 import { distributeTokens, budgetWarnings } from "../budget.js";
 import { parseSchedule, formatSchedule, pendingList, cancelEvent, stopTask } from "./clock.js";
 import { npcState, STATE_FIELDS } from "./world.js";
+import { renderCampaign } from "../campaign/ui.js";
 import { renderWorld } from "../world/ui.js";
 import { GENERAL, MASTER, LIMITS as NOTES, byPriority, addNote, isShared } from "./notes.js";
 
@@ -232,7 +233,9 @@ export function renderPlot(container, state, changed) {
   }
   const world = element("div");
   if (state.map) renderWorld(world, state, changed);
-  container.replaceChildren(world, lawsField, field, plot, ...(pending.childElementCount ? [element("h4", "", "Дела и ожидаемые события"), pending] : []));
+  const saves = element("div");
+  if (state.cast) renderCampaign(saves, state, changed);
+  container.replaceChildren(world, saves, lawsField, field, plot, ...(pending.childElementCount ? [element("h4", "", "Дела и ожидаемые события"), pending] : []));
 }
 
 const ownerName = (state, id) => ({ [GENERAL]: "все", [MASTER]: "только мастер" })[id] ?? findCharacter(state.characters, id)?.name ?? id;

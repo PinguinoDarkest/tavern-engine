@@ -20,7 +20,7 @@ export const defaults = {
   director: (call) => ({ reactions: call.schema.properties.reactions.items.properties.npc_id.enum.map((id) => ({ npc_id: id, order: 1, task: "видит это" })) }),
   actor: () => ({ action: "Вытирает руки о фартук.", speech: "Чего надо?", mood: "хмурая", place: "", busy: "", look: "", relation_to: "none", relation: "", attempt: "none", attempt_harms_player: false, wants_reply_from: "none", leaves_room: false }),
   background: () => ({ events: [{ who: "crowd", action: "Посетители гремят кружками.", song: false, speech: "" }] }),
-  master: () => ({ plot: "Окорок ищут.", scene: "", event: "", enter: [], leave: [], director_task: "", tasks: [], later: [], new_place: [] }),
+  master: () => ({ plot: "Окорок ищут.", scene: "", event: "", enter: [], leave: [], director_task: "", tasks: [], later: [], new_place: [], new_npc: [] }),
   answer: () => ({ answer: "Да, стол у окна свободен." }),
   narrator: (call) => ({ blocks: beatsOf(call.schema).map((beat) => ({ beat, text: `Описание происходящего номер ${beatsOf(call.schema).indexOf(beat) + 1}.` })) }),
   verifier: () => ({ problems: [] }),

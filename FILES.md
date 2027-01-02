@@ -26,6 +26,10 @@
 - public/js/world/actions.js — переход и действия с вещами
 - public/js/world/describe.js — текст о месте для промптов
 - public/js/world/ui.js — место и вещи на вкладке «Мастер»
+- public/js/campaign/character.js — файлы персонажа и кампании
+- public/js/campaign/ledger.js — общий мир между кампаниями
+- public/js/campaign/npcs.js — придуманные мастером NPC
+- public/js/campaign/ui.js, ids.js — интерфейс и ID
 - public/js/turns.js
 - tests/dialogue.test.js
 - tests/turns.test.js

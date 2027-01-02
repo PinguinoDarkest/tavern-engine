@@ -1,6 +1,6 @@
 // Откат последнего хода: снимок мира перед ходом, чтобы перегенерировать или переписать реплику.
 
-const KEYS = ["game", "npcs", "notes", "noteSeq", "plot", "current", "journal", "characters", "world", "map", "inv"];
+const KEYS = ["game", "npcs", "notes", "noteSeq", "plot", "current", "journal", "characters", "world", "map", "inv", "story", "cast"];
 
 export function takeSnapshot(state, turnId) {
   return {
