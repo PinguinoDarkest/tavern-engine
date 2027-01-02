@@ -13,7 +13,7 @@ export const TOLD_CHANNELS = ["told", "read"];
 export const KNOWS = ["actor", "action", "target", "item", "words"];
 const SIZES = ["small", "ordinary", "large"];
 const SOUNDS = ["none", "voice", "cry", "crash", "music", "other"];
-const TEXT = 600;
+const TEXT = 601; // нынешняя память режется до 600 знаков и получает «…»
 const PROTECT = { recent: 8, important: 24, weight: 3 }; // как нынешние MEMORY_LIMIT, LONG_LIMIT и порог долгой памяти
 const REJECTED_LIMIT = 20;
 
@@ -64,7 +64,8 @@ export function checkKnowledge(raw, events) {
   if (!channels.length) return "не указан канал";
   const own = channels.every((c) => OWN_CHANNELS.includes(c));
   if (!own && !channels.every((c) => TOLD_CHANNELS.includes(c))) return "своё восприятие и пересказ смешаны в одной записи";
-  if ((event.type === "legacy") !== channels.includes("legacy")) return "канал legacy только для перенесённой памяти";
+  const given = ids(raw.channels);
+  if (event.type === "legacy" ? given.length !== 1 || given[0] !== "legacy" : given.includes("legacy")) return "у перенесённой памяти канал только legacy, у остальных событий его нет";
   const hops = int(raw.hops, 0, 0, 1000);
   if (own && (raw.originId !== raw.holderId || hops !== 0 || raw.certainty !== "witnessed")) return "своё восприятие: originId — сам персонаж, hops 0, witnessed";
   if (!own && (raw.originId === raw.holderId || hops < 1 || !["told", "rumor"].includes(raw.certainty))) return "пересказ: чужой originId, hops от 1, told или rumor";
@@ -80,6 +81,10 @@ export function checkKnowledge(raw, events) {
     hops, weight: int(raw.weight, 2, 1, 5)
   };
 }
+
+/** Перенесённую память помнит только один персонаж — её владелец. */
+const foreignLegacy = (records, record, events) => events.get(record.eventId).type === "legacy"
+  && records.some((k) => k.eventId === record.eventId && k.holderId !== record.holderId);
 
 const eventMap = (memory) => new Map(memory.events.map((e) => [e.id, e]));
 
@@ -99,8 +104,10 @@ export function addEvent(memory, fields) {
  */
 export function addKnowledge(memory, fields) {
   const learnedSeq = memory.seq + 1;
-  const record = checkKnowledge({ ...fields, learnedSeq }, eventMap(memory));
+  const events = eventMap(memory);
+  const record = checkKnowledge({ ...fields, learnedSeq }, events);
   if (typeof record === "string") throw new Error(record);
+  if (foreignLegacy(memory.knowledge, record, events)) throw new Error("перенесённая память принадлежит другому персонажу");
   const key = knowledgeKey(record);
   const old = memory.knowledge.find((k) => knowledgeKey(k) === key);
   if (!old) {
@@ -149,6 +156,7 @@ export function normalizeMemory(saved) {
   for (const raw of Array.isArray(saved.knowledge) ? saved.knowledge : []) {
     const record = checkKnowledge(raw, events);
     if (typeof record === "string") { reject(record, raw); continue; }
+    if (foreignLegacy([...seen.values()], record, events)) { reject("перенесённая память принадлежит другому персонажу", raw); continue; }
     if (raw.viaEventId && !record.viaEventId) problems.push(`ссылка на разговор ${raw.viaEventId} очищена`);
     const old = seen.get(knowledgeKey(record));
     if (old) { merge(old, record); problems.push("две записи одного знания объединены"); }
@@ -216,35 +224,43 @@ const everything = { actor: true, action: true, target: true, item: true, words:
 
 /** Старая память одного NPC по порядку: сначала только долгая, затем недавняя (каждое повторение сохраняется). */
 function legacyList(npc, problems, id) {
-  const long = (Array.isArray(npc.longTerm) ? npc.longTerm : []).filter((m) => {
-    const ok = isObject(m) && text(m.text);
-    if (!ok) problems.push(`${id}: пропущена повреждённая запись долгой памяти`);
-    return ok;
-  });
-  const recent = (Array.isArray(npc.memories) ? npc.memories : []).filter((m) => {
-    const ok = text(m);
-    if (!ok) problems.push(`${id}: пропущена повреждённая запись памяти`);
-    return ok;
-  });
+  const list = (key, title, textOf) => {
+    const value = npc[key];
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) { problems.push(`${id}: ${title} — не список`); return []; }
+    return value.filter((entry) => {
+      const full = textOf(entry);
+      const ok = typeof full === "string" && full.trim() && full.trim().length <= TEXT;
+      if (!ok) problems.push(`${id}: повреждённая запись (${title})`);
+      return ok;
+    });
+  };
+  const long = list("longTerm", "долгая память", (m) => (isObject(m) ? m.text : null));
+  const recent = list("memories", "память", (m) => m);
+  // сохранение укорачивает долгую запись до 600 знаков и теряет «…»: это та же память, а не вторая
+  const same = (a, b) => a.trim().slice(0, 600) === b.trim().slice(0, 600);
   const unused = [...long];
   const fresh = recent.map((memory) => {
-    const at = unused.findIndex((m) => m.text === memory);
-    return at < 0 ? { text: memory } : unused.splice(at, 1)[0];
+    const at = unused.findIndex((m) => same(m.text, memory));
+    return at < 0 ? { text: memory } : { ...unused.splice(at, 1)[0], text: memory };
   });
   return [...unused.sort((a, b) => (a.time || 0) - (b.time || 0)), ...fresh];
 }
 
 /**
- * Перенос npc.memories и npc.longTerm. Строится на копии и проверяется до замены; state.npcs не меняется.
- * Повторный вызов ничего не делает. При подключении журнала (а3) вызывается один раз при загрузке.
+ * Перенос npc.memories и npc.longTerm — всё или ничего. Строится на копии и проверяется до замены; state.npcs не меняется.
+ * При любой повреждённой исходной записи журнал остаётся прежним и migrated не ставится: после исправления можно повторить.
+ * Повторный вызов после успеха ничего не делает. При подключении журнала (а3) вызывается один раз при загрузке.
  */
 export function migrateLegacy(state) {
   if (state.memory?.migrated) return { memory: state.memory, added: 0, problems: [] };
   const { memory } = normalizeMemory(state.memory);
   const problems = [];
   const expected = [];
-  for (const [holderId, npc] of Object.entries(isObject(state.npcs) ? state.npcs : {})) {
-    if (!isObject(npc)) { problems.push(`${holderId}: повреждённый персонаж пропущен`); continue; }
+  const abort = () => ({ memory: state.memory, added: 0, problems });
+  if (state.npcs !== undefined && !isObject(state.npcs)) { problems.push("список персонажей повреждён"); return abort(); }
+  for (const [holderId, npc] of Object.entries(state.npcs ?? {})) {
+    if (!isObject(npc)) { problems.push(`${holderId}: повреждённый персонаж`); continue; }
     for (const entry of legacyList(npc, problems, holderId)) {
       const event = addEvent(memory, { type: "legacy", source: "engine", turnId: entry.turnId, time: entry.time, parts: { full: entry.text } });
       addKnowledge(memory, {
@@ -254,6 +270,7 @@ export function migrateLegacy(state) {
       expected.push([holderId, event.id, text(entry.text)]);
     }
   }
+  if (problems.length) return abort();
   const events = eventMap(memory);
   const known = new Set(memory.knowledge.map((k) => JSON.stringify([k.holderId, k.eventId])));
   const lost = expected.filter(([holder, id, full]) => events.get(id)?.parts.full !== full || !known.has(JSON.stringify([holder, id])));

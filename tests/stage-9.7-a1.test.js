@@ -45,13 +45,45 @@ test("старое сохранение переносится без потер
   assert.deepEqual(normalizeState(copy(reloaded)).memory, once);
 });
 
-test("повреждённая старая запись пропускается с диагностикой", () => {
+test("повреждённый источник: ничего не переносится, migrated не ставится, после исправления перенос проходит", () => {
+  const damaged = [
+    { memories: ["цело", 7] }, { memories: ["цело", "  "] }, { memories: "строка" }, { memories: ["цело"], longTerm: [null] },
+    { longTerm: { text: "не список" } }, { memories: ["я".repeat(700)] }, null
+  ];
+  for (const npc of damaged) {
+    const state = createState();
+    const journal = copy(state.memory);
+    state.npcs = { ok: { memories: ["Исправный сосед."] }, a: npc };
+    const source = copy(state.npcs);
+    const result = migrateLegacy(state);
+    assert.equal(result.added, 0);
+    assert.ok(result.problems.length, JSON.stringify(npc));
+    assert.equal(state.memory.migrated, false);
+    assert.deepEqual(state.memory, journal);
+    assert.deepEqual(state.npcs, source);
+    state.npcs.a = { memories: ["цело"] };
+    assert.equal(migrateLegacy(state).added, 2);
+    assert.equal(state.memory.migrated, true);
+  }
+});
+
+test("неудачный перенос не трогает уже имеющиеся записи журнала", () => {
   const state = createState();
-  state.npcs.a = { memories: ["цело", 7, ""], longTerm: [null] };
-  state.npcs.b = null;
-  const { added, problems } = migrateLegacy(state);
-  assert.equal(added, 1);
-  assert.equal(problems.length, 4);
+  own(state.memory, "a", event(state.memory));
+  const journal = copy(state.memory);
+  state.npcs = { a: { memories: [1] } };
+  migrateLegacy(state);
+  assert.deepEqual(state.memory, journal);
+});
+
+test("укороченная при сохранении долгая запись не превращается в дубль", () => {
+  const long = `${"я".repeat(600)}…`;
+  const state = createState();
+  state.npcs = { agata_krum: { present: true, memories: [long], longTerm: [{ text: long, time: 1, weight: 3 }] } };
+  const loaded = normalizeState(copy(state));
+  assert.equal(migrateLegacy(loaded).added, 1);
+  assert.equal(loaded.memory.events[0].parts.full, long);
+  assert.equal(loaded.memory.knowledge[0].weight, 3);
 });
 
 test("повреждённые записи и ссылки не роняют загрузку и видны в диагностике", () => {
@@ -119,6 +151,23 @@ test("пас никому не раздаётся, legacy не пересказ�
   assert.throws(() => own(memory, "x", pass));
   const old = event(memory, { type: "legacy", parts: { full: "Старое." } });
   assert.throws(() => told(memory, "x", old));
+});
+
+test("legacy: только канал legacy и только владелец, и при записи, и при загрузке", () => {
+  const memory = emptyMemory();
+  const old = event(memory, { type: "legacy", parts: { full: "Старое." } });
+  for (const channels of [["legacy", "saw"], ["saw", "legacy"], ["legacy", "чужой"], ["saw"], ["told"]]) {
+    assert.throws(() => own(memory, "a", old, { channels }), JSON.stringify(channels));
+  }
+  own(memory, "a", old, { channels: ["legacy"] });
+  assert.throws(() => own(memory, "b", old, { channels: ["legacy"] }));
+  const ordinary = event(memory);
+  assert.throws(() => own(memory, "a", ordinary, { channels: ["saw", "legacy"] }));
+  const saved = copy(memory);
+  saved.knowledge.push({ ...saved.knowledge[0], channels: ["legacy", "saw"] }, { ...saved.knowledge[0], holderId: "b", originId: "b" });
+  const loaded = normalizeMemory(saved);
+  assert.equal(loaded.memory.knowledge.length, 1);
+  assert.equal(loaded.problems.length, 2);
 });
 
 test("переполнение: защищённое событие остаётся, ссылки на удалённые очищаются", () => {
