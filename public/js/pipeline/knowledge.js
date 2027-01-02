@@ -60,6 +60,7 @@ export function checkKnowledge(raw, events) {
   const event = events.get(raw.eventId);
   if (!event) return `нет события ${raw.eventId}`;
   if (event.type === "pass") return "отметка паса никому не раздаётся";
+  if (event.type === "atmosphere") return "атмосфера в знания не записывается";
   const channels = ids(raw.channels).filter((c) => OWN_CHANNELS.includes(c) || TOLD_CHANNELS.includes(c));
   if (!channels.length) return "не указан канал";
   const own = channels.every((c) => OWN_CHANNELS.includes(c));
