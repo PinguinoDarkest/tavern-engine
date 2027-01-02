@@ -5,6 +5,7 @@ import { defaultCharacters, normalizeCharacters } from "./character-registry.js"
 import { parseDialogue } from "./dialogue-parser.js";
 import { normalizeNpcs } from "./pipeline/world.js";
 import { normalizeNotes } from "./pipeline/notes.js";
+import { emptyMemory, normalizeMemory } from "./pipeline/knowledge.js";
 import { ROLES } from "./pipeline/roles.js";
 import { TEST_SCENE } from "./test-scene.js";
 import { restoreWorld } from "./undo.js";
@@ -89,6 +90,7 @@ export function createState() {
     characters: defaultCharacters(),
     pipeline: normalizePipeline(),
     npcs: {},
+    memory: emptyMemory(), // 9.7а: журнал событий и знаний, пока не подключён к ходу
     notes: [],
     noteSeq: 0,
     plot: "",
@@ -228,6 +230,9 @@ export function normalizeState(saved) {
   state.characters = normalizeCharacters(saved.characters);
   state.pipeline = normalizePipeline(saved.pipeline);
   state.npcs = normalizeNpcs(saved.npcs);
+  const { memory, problems } = normalizeMemory(saved.memory);
+  state.memory = memory;
+  if (problems.length) console.warn(`Журнал знаний: ${problems.length} записей с ошибками`, problems.slice(0, 10));
   state.map = normalizeMap(saved.map);
   state.inv = normalizeInventory(saved.inv);
   const campaign = isObject(saved.campaign) ? saved.campaign : {};
