@@ -128,6 +128,7 @@ export function normalizeNpcs(saved) {
       relations: Object.fromEntries(Object.entries(npc.relations && typeof npc.relations === "object" ? npc.relations : {}).map(([k, v]) => [k, short(v)]).filter(([, v]) => v)),
       memories: (Array.isArray(npc.memories) ? npc.memories : []).filter((m) => typeof m === "string").slice(-MEMORY_LIMIT),
       ...(Array.isArray(npc.schedule) ? { schedule: npc.schedule.filter((s) => s && Number.isInteger(s.from) && Number.isInteger(s.to) && typeof s.place === "string").slice(0, 12) } : {}),
+      ...(typeof npc.loc === "string" ? { loc: npc.loc } : {}),
       ...(Number.isFinite(npc.holdUntil) ? { holdUntil: npc.holdUntil } : {}),
       longTerm: (Array.isArray(npc.longTerm) ? npc.longTerm : []).filter((m) => m && typeof m.text === "string").slice(-LONG_LIMIT)
         .map((m) => ({ text: m.text.slice(0, 600), time: Number(m.time) || 0, weight: Number(m.weight) || IMPORTANT, ...(typeof m.turnId === "string" ? { turnId: m.turnId } : {}) }))

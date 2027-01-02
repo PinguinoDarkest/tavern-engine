@@ -3,6 +3,7 @@
 import { executeTool, summarize } from "../tool-handler.js";
 import { DIFFICULTY } from "./schemas.js";
 import { ensureEntity } from "./world.js";
+import { checkContext, defenseOf, weaponOf, reduceDamage } from "../world/rules.js";
 
 export const OUTCOMES = {
   crit_failure: "критический провал", failure: "провал", partial: "частичный успех",
@@ -21,7 +22,8 @@ export function outcomeOf({ die, total, dc }) {
 
 /**
  * Проверка и урон одного действия.
- * spec: { actor, needsCheck, auto, characteristic, difficulty, harm, target }
+ * spec: { actor, who, needsCheck, auto, characteristic, difficulty, harm, target }
+ * who — "player" или id NPC: по нему берутся характеристики, снаряжение и состояния.
  */
 export function resolveAction(state, spec, options = {}) {
   const lines = [];
@@ -35,7 +37,11 @@ export function resolveAction(state, spec, options = {}) {
   let outcome = spec.needsCheck ? null : spec.auto === "failure" ? "failure" : "success";
 
   if (spec.needsCheck && enabled) {
-    const check = run("roll_check", { actor: spec.actor, characteristic: spec.characteristic, modifier: spec.modifier ?? 0, dc: DIFFICULTY[spec.difficulty] ?? 12 });
+    const context = spec.who ? checkContext(state, spec.who, spec.characteristic) : { modifier: 0, parts: [], mode: "normal" };
+    const check = run("roll_check", {
+      actor: spec.actor, characteristic: spec.characteristic, modifier: (spec.modifier ?? 0) + context.modifier, mode: context.mode,
+      dc: DIFFICULTY[spec.difficulty] ?? 12
+    });
     if (check.ok) {
       outcome = outcomeOf(check.result);
       // подпись в журнале совпадает с исходом, включая 1/20 и «почти получилось»
@@ -49,9 +55,11 @@ export function resolveAction(state, spec, options = {}) {
     const entity = ensureEntity(state, spec.target) ?? null;
     if (entity) {
       const count = outcome === "crit_success" ? 2 : 1;
-      const roll = run("roll_dice", { formula: `${count}d${DAMAGE_DIE[spec.harm]}` });
+      const die = (spec.who && weaponOf(state, spec.who)?.damage) || DAMAGE_DIE[spec.harm];
+      const roll = run("roll_dice", { formula: `${count}d${die}` });
       if (roll.ok) {
-        const amount = outcome === "partial" ? Math.max(1, Math.floor(roll.result.total / 2)) : roll.result.total;
+        const raw = outcome === "partial" ? Math.max(1, Math.floor(roll.result.total / 2)) : roll.result.total;
+        const amount = reduceDamage(raw, defenseOf(state, entity.kind === "player" ? "player" : entity.id));
         const hit = run("apply_damage", { target: entity.id, amount });
         if (hit.ok) {
           const broken = { destroyed: " и ломается", unconscious: " и теряет сознание", dead: " и умирает" }[hit.result.status] ?? "";

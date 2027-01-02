@@ -20,6 +20,12 @@
 - public/js/names.js — сопоставление имён из текста с персонажами, переименование
 - public/js/context-fit.js — запрос роли умещается в контекст модели
 - public/js/pipeline/clock.js — время: длительности, очередь событий, расписания, задачи
+- public/js/world/rules.js — состояния, модификаторы бросков, защита
+- public/js/world/items.js — типы предметов, инвентарь, хранилища
+- public/js/world/map.js — граф мест, маршруты, события в пути
+- public/js/world/actions.js — переход и действия с вещами
+- public/js/world/describe.js — текст о месте для промптов
+- public/js/world/ui.js — место и вещи на вкладке «Мастер»
 - public/js/turns.js
 - tests/dialogue.test.js
 - tests/turns.test.js

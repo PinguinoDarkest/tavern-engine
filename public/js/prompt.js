@@ -4,6 +4,7 @@
 import { heroSheet } from "./hero.js";
 import { findCharacter } from "./character-registry.js";
 import { describeTime, getHealth, statusText } from "./game-tools.js";
+import { locationText } from "./world/describe.js";
 
 export const MODULES = {
   CORE: () => `## CRITICAL
@@ -40,6 +41,7 @@ The engine answers with "tool_result"; continue from it. Max ${ctx.maxCalls} cal
 roll_dice(formula: "1d20","2d6-2","2d20kh1" advantage,"2d20kl1" disadvantage; reason?)
 roll_check(dc; modifier or score (bonus=score-10); characteristic?, actor?, mode?: normal|advantage|disadvantage; reason?)
 apply_damage(target, amount, reason?) · heal(target, amount, reason?) · get_health(target) · get_time() · advance_time(minutes?, hours?, reason?)
+travel(place) moves {{user}} along the map and spends the time itself · item(action: take|drop|put|give|equip|unequip|use, item: id from the location list, target?)
 npc_enter(npc: id or name) · npc_leave(npc) — you decide who is in the room: call these whenever someone arrives or goes away, before narrating it.` : `## Mechanics
 Tools are off. Do not invent rolls or HP/time changes; if a check is needed, say so.`),
 
@@ -96,5 +98,5 @@ export function buildSystemPrompt(state) {
   const started = state.messages.some((m) => m.role === "assistant" && m.content);
   const sheet = heroSheet(state, playerName(state.characters));
   const laws = state.worldRules && `## World rules (permanent, never break them)\n${state.worldRules}`;
-  return substitute([...rules, laws, scene && `${started ? "## Opening scene (only how the story began; it has moved on since, do not replay it)" : "## Scene"}\n${scene}`, state.current && `## Now\n${state.current}`, sheet && `## Player character (use these modifiers in roll_check)\n${sheet}`, sceneState(state), "Reply in Russian."].filter(Boolean).join("\n\n"), state.characters);
+  return substitute([...rules, laws, scene && `${started ? "## Opening scene (only how the story began; it has moved on since, do not replay it)" : "## Scene"}\n${scene}`, state.current && `## Now\n${state.current}`, state.map && `## Location\n${locationText(state)}`, sheet && `## Player character (use these modifiers in roll_check)\n${sheet}`, sceneState(state), "Reply in Russian."].filter(Boolean).join("\n\n"), state.characters);
 }

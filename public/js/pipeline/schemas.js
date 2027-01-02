@@ -1,5 +1,8 @@
 // JSON-схемы ответов ролей (LM Studio: response_format json_schema) и их проверка.
 
+import { NODE_TYPES } from "../world/map.js";
+
+export const ITEM_ACTIONS = ["none", "use", "equip", "unequip", "take", "give", "drop", "put"];
 export const CHARACTERISTICS = ["Сила", "Ловкость", "Выносливость", "Интеллект", "Мудрость", "Харизма"];
 export const DIFFICULTY = { "легко": 8, "средне": 12, "трудно": 15, "очень трудно": 18 };
 
@@ -10,7 +13,7 @@ const object = (properties) => ({ type: "object", properties, required: Object.k
 const list = (items) => ({ type: "array", items });
 
 export const SCHEMAS = {
-  interpreter: ({ targets }) => object({
+  interpreter: ({ targets, places = [], items = [] }) => object({
     kind: oneOf(["action", "speech", "intention", "question", "ooc"]),
     summary: str,
     target_id: oneOf(["none", ...targets]),
@@ -20,12 +23,16 @@ export const SCHEMAS = {
     auto: oneOf(["success", "failure"]),
     harm: oneOf(["none", "light", "medium", "heavy"]),
     hidden: bool,
-    duration: oneOf(["instant", "short", "talk", "task", "long", "night"])
+    duration: oneOf(["instant", "short", "talk", "task", "long", "night"]),
+    move_to: oneOf(["none", ...places]),
+    item_action: oneOf(ITEM_ACTIONS),
+    item: oneOf(["none", ...items])
   }),
   director: ({ npcs }) => object({
     reactions: list(object({ npc_id: oneOf(npcs), order: { type: "integer" }, task: str }))
   }),
   master: ({ absent, present }) => object({
+    new_place: list(object({ name: str, type: oneOf(NODE_TYPES), description: str, points: list(str) })),
     plot: str,
     scene: str,
     event: str,

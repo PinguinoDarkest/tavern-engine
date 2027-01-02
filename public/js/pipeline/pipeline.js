@@ -11,12 +11,17 @@ import { fullCard, shortCard, relationsFor } from "./cards.js";
 import { GENERAL, MASTER, LIMITS as NOTES, selectNotes, noteLine, applyNoteOps, byPriority, FIRST_RUN } from "./notes.js";
 import { playerName, substitute } from "../prompt.js";
 import { executeTool, summarize } from "../tool-handler.js";
-import { describeTime } from "../game-tools.js";
+import { describeTime, ToolError } from "../game-tools.js";
 import { cleanName, addNpc, findCharacter } from "../character-registry.js";
 import { serializeBlocks } from "../dialogue-parser.js";
 import { setTurnStatus } from "../turns.js";
 import { guardTurn, discardTurn } from "../turn-guard.js";
 import { advanceWorld, assignTask, scheduleEvent, activeTask, durationOf } from "./clock.js";
+import { locationText } from "../world/describe.js";
+import { travel, itemAction, reachable } from "../world/actions.js";
+import { nodeById, addPlace } from "../world/map.js";
+import { typeOf } from "../world/items.js";
+import { tickEffects } from "../world/rules.js";
 import { fitPrompt } from "../context-fit.js";
 import { estimateTokens } from "../budget.js";
 
@@ -139,7 +144,7 @@ function situation(state) {
   const things = objects(state).map((e) => `${e.name} (id ${e.id}, неодушевлённый${e.dead ? ", разрушен" : ""})`);
   const opening = publicScene(substitute(state.systemPrompt, state.characters));
   const place = state.current ? `Завязка истории (с тех пор многое могло измениться): ${opening}\nСейчас происходит: ${state.current}` : opening;
-  return [clock(state), worldRules(state), place, things.length && `Предметы: ${things.join("; ")}.`].filter(Boolean).join("\n");
+  return [clock(state), worldRules(state), place, locationText(state), things.length && `Предметы: ${things.join("; ")}.`].filter(Boolean).join("\n");
 }
 
 const section = (title, body) => (body ? `## ${title}\n${body}` : "");
@@ -283,7 +288,7 @@ async function runActors(ctx, { reactions, present, event, arrivals = new Map(),
     let outcome = "";
     if (result.attempt !== "none" && state.toolSettings.enabled) {
       const check = resolveAction(state, {
-        actor: npc.name, needsCheck: true, characteristic: result.attempt, difficulty: "средне",
+        actor: npc.name, who: npc.id, needsCheck: true, characteristic: result.attempt, difficulty: "средне",
         harm: result.harmsPlayer ? "light" : "none", target: state.game.entities.find((e) => e.kind === "player")?.id
       }, ctx.toolOptions);
       beat.lines = check.lines;
@@ -349,6 +354,7 @@ async function runMaster(ctx, { event, addressed }) {
         section("Стартовый сюжет и факты о месте (так всё начиналось)", substitute(state.systemPrompt, state.characters)),
         clock(state),
         section("Постоянные правила мира", substitute(state.worldRules, state.characters)),
+        section("Где сейчас игрок", locationText(state)),
         section("Что происходит сейчас", state.current),
         section("Твой сюжет", state.plot || "пока не придуман"),
         masterNotes(state),
@@ -371,6 +377,11 @@ async function runMaster(ctx, { event, addressed }) {
   }
   for (const item of plan.later.slice(0, 3)) {
     if (item.in_minutes > 0) scheduleEvent(state, { at: state.game.timeMinutes + item.in_minutes, text: item.what });
+  }
+
+  for (const place of (plan.new_place ?? []).slice(0, 1)) {
+    const added = addPlace(state.map, { ...place, from: state.map.here });
+    if (added.ok) item.notices.push(`На карте новое место: ${added.node.name}`);
   }
 
   const room = () => presentNpcs(state).map((c) => c.id);
@@ -411,6 +422,7 @@ async function runBackground(ctx, { event }) {
   const busy = new Set(beats.filter((b) => b.npc).map((b) => b.npc.id));
   const extras = presentNpcs(state).filter((c) => !busy.has(c.id) && c.id !== ctx.addressedId && !activeTask(state, c.id));
   const earlier = state.messages.filter((m) => m !== item && m.background).slice(-2).map((m) => m.background).join("\n");
+  if (!extras.length && nodeById(state.map, state.map.here).type !== "таверна") return; // оживлять некого
   let answer;
   try {
     answer = await caller.call("background", {
@@ -607,15 +619,20 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
   let committed = false;
 
   try {
-    const present = presentNpcs(state);
+    let present = presentNpcs(state);
     item.presentIds = [];
     const targets = [...present.map((c) => c.id), ...objects(state).map((e) => e.id)];
     const claim = await caller.call("interpreter", {
       reserve: 1,
-      schema: SCHEMAS.interpreter({ targets }),
+      schema: SCHEMAS.interpreter({
+        targets, places: state.map.nodes.filter((n) => !n.hidden && n.id !== state.map.here).map((n) => n.id),
+        items: reachable(state).map((i) => i.uid)
+      }),
       user: compose(
         section("Место", situation(state)),
         section("Присутствуют", present.map((c) => `${c.name} (id ${c.id})`).join("\n") || "никого"),
+        section("Места (id для move_to)", state.map.nodes.filter((n) => !n.hidden && n.id !== state.map.here).map((n) => `${n.id} — ${n.name}`).join("\n")),
+        section("Вещи под рукой (id для item)", reachable(state).map((i) => `${i.uid} — ${typeOf(state, i.type).name}${i.holder === "c:player" ? " (у игрока)" : ""}`).join("\n")),
         masterNotes(state),
         section("Недавно", recentHistory(state, item, 2)),
         section(`Сообщение игрока (${hero})`, userText)
@@ -639,16 +656,47 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     }
 
     // Разрешение действия.
-    const addressed = present.find((c) => c.id === claim.target_id)
+    let addressed = present.find((c) => c.id === claim.target_id)
       ?? (claim.target_id === "none" ? namedNpc(userText, present) : null);
     const resolved = claim.kind === "action"
       ? resolveAction(state, {
-        actor: hero, needsCheck: claim.needs_check, auto: claim.auto, characteristic: claim.characteristic,
+        actor: hero, who: "player", needsCheck: claim.needs_check, auto: claim.auto, characteristic: claim.characteristic,
         difficulty: claim.difficulty, harm: claim.harm,
-        modifier: modifier(state.hero?.stats[claim.characteristic] ?? 10), target: claim.target_id === "none" ? null : claim.target_id
+        target: claim.target_id === "none" ? null : claim.target_id
       }, ctx.toolOptions)
       : { outcome: "success", lines: [], facts: [] };
     const summary = claim.summary.trim() || userText;
+
+    // Переход и вещи: выполняет движок и только после удачного действия; отказ — такой же факт хода.
+    let trip = null, departed = null;
+    const act = claim.kind === "action" && succeeded(resolved.outcome);
+    const doWorld = (tool, run) => {
+      try {
+        const text = run();
+        resolved.facts.push(text);
+        resolved.lines.push({ type: "tool_result", tool, content: text, ok: true });
+      } catch (error) {
+        if (!(error instanceof ToolError)) throw error;
+        resolved.facts.push(`${error.message}.`);
+        resolved.lines.push({ type: "tool_result", tool, content: `✗ ${error.message}`, ok: false });
+      }
+    };
+    if (act && claim.item_action && claim.item_action !== "none" && claim.item !== "none") {
+      doWorld("item", () => itemAction(state, { action: claim.item_action, item: claim.item, target: claim.target_id }));
+    }
+    if (act && claim.move_to && claim.move_to !== "none") {
+      const left = { from: nodeById(state.map, state.map.here).name, ids: present.map((c) => c.id) };
+      doWorld("travel", () => {
+        trip = travel(state, claim.move_to, { rng: guard.rng });
+        departed = left;
+        return trip.facts.join(" ");
+      });
+      if (trip) {
+        present = presentNpcs(state);
+        addressed = present.find((c) => c.id === claim.target_id) ?? null;
+        ctx.events.push({ text: `${clock(state)} ${hero} уходит: ${departed.from} → ${nodeById(state.map, trip.arrived).name}.`, ids: departed.ids });
+      }
+    }
     const event = claim.kind === "speech"
       ? `${hero} говорит: «${clip(userText, 500)}»`
       : `${summary} ${resolved.facts.join(" ")}`;
@@ -699,11 +747,16 @@ export async function runPipeline({ state, item, turn = null, canon = { cards: [
     else if (problems.length) item.notices.push(`Проверка: остались нарушения (${problems.map((p) => p.issue).join("; ")})`);
 
     if (state.toolSettings.enabled) {
-      const time = executeTool(state, { tool: "advance_time", args: { minutes: durationOf(claim) } }, { ...ctx.toolOptions, source: "движок" });
+      const time = executeTool(state, { tool: "advance_time", args: { minutes: trip?.minutes ?? durationOf(claim) } }, { ...ctx.toolOptions, source: "движок" });
       if (!time.ok) item.notices.push(summarize(time));
     }
     // мир догоняет новое время: события, конец задач, расписания — без запросов к модели
     const passed = advanceWorld(state, { move: (id, present, reason) => moveInScene(ctx, present ? "npc_enter" : "npc_leave", id, reason).ok });
+    for (const hit of tickEffects(state)) {
+      const room = presentNpcs(state).map((c) => c.id);
+      const isPlayer = state.game.entities.some((e) => e.id === hit.id && e.kind === "player");
+      passed.push({ text: hit.text, ids: isPlayer || room.includes(hit.id) ? room : [hit.id] });
+    }
     ctx.events.push(...passed);
     commitMemories(state, ctx.events, { turnId: item.turnId });
     item.events = ctx.events.map(({ text, ids }) => ({ text: clip(text, 400), ids }));

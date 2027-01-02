@@ -14,6 +14,8 @@ export { statusText };
 import { findEntity, addJournal } from "./game-state.js";
 import { parseDialogue, canonicalize, playerTurn } from "./dialogue-parser.js";
 import { findTurn, setTurnStatus } from "./turns.js";
+import { travel, itemAction } from "./world/actions.js";
+import { nodeByName } from "./world/map.js";
 
 const str = (max = 80) => ({ type: "string", max });
 const int = { type: "int" };
@@ -42,7 +44,11 @@ function moveNpc(state, key, present, findCard) {
     addNpc(state.characters, { id: card.id, name: card.name.replace(/\s*\(.*?\)/g, ""), color: card.color });
     npc = findCharacter(state.characters, card.id);
   }
-  npcState(state, npc.id).present = present;
+  const data = npcState(state, npc.id);
+  // где персонаж на карте: вошедший — здесь, ушедший из сцены — неизвестно где
+  if (present) data.loc = state.map?.here;
+  else if (data.present) delete data.loc;
+  data.present = present;
   return { id: npc.id, name: npc.name, present };
 }
 
@@ -82,6 +88,20 @@ export const TOOLS = {
   advance_time: {
     args: { minutes: opt(int), hours: opt(int), reason },
     run: (state, a) => advanceTime(state.game, a)
+  },
+  travel: {
+    args: { place: str(80), reason },
+    run: (state, a, ctx) => {
+      const node = nodeByName(state.map, a.place);
+      if (!node) throw new ToolError(`Нет такого места: «${a.place}»`);
+      const trip = travel(state, node.id, { rng: ctx.rng });
+      advanceTime(state.game, { minutes: trip.minutes });
+      return { minutes: trip.minutes, facts: trip.facts };
+    }
+  },
+  item: {
+    args: { action: str(20), item: str(40), target: opt(str(80)), qty: opt(int) },
+    run: (state, a) => ({ text: itemAction(state, a) })
   }
 };
 
@@ -144,6 +164,8 @@ export function summarize(result) {
     case "apply_damage": return `♥ ${r.name}: урон ${r.damage}, HP ${r.before} → ${r.hp}${statusText(r.status)}`;
     case "heal": return `♥ ${r.name}: лечение ${r.healed}, HP ${r.before} → ${r.hp}${statusText(r.status)}`;
     case "get_health": return `♥ ${r.name}: HP ${r.hp}/${r.maxHp}${statusText(r.status)}`;
+    case "travel": return `🚶 ${r.facts.join(" ")} (${r.minutes} мин)`;
+    case "item": return `🎒 ${r.text}`;
     case "npc_enter": return `➜ ${r.name} появляется в сцене`;
     case "npc_leave": return `➜ ${r.name} уходит из сцены`;
     case "get_time": return `⏳ День ${r.day}, ${r.time}`;

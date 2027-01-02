@@ -5,6 +5,7 @@
 import { findCharacter } from "../character-registry.js";
 import { describeTime } from "../game-tools.js";
 import { npcState } from "./world.js";
+import { nodeByName, route, HOME } from "../world/map.js";
 
 export const DURATIONS = { instant: 1, short: 2, talk: 5, task: 30, long: 120, night: 480 };
 export const durationOf = (claim) => {
@@ -131,16 +132,24 @@ export function advanceWorld(state, { move = null, keep = [] } = {}) {
     const slot = slotAt(data.schedule, now);
     const down = state.game.entities.some((e) => e.id === character.id && e.hp <= 0);
     if (!slot || down || activeTask(state, character.id) || (data.holdUntil ?? 0) > now) continue;
-    const here = HALL.test(slot.place);
+    const map = state.map;
+    const node = map ? nodeByName(map, slot.place) : null;
+    // куда ведёт расписание: узел карты; незнакомое название — «где-то вне сцены»
+    const target = node?.id ?? (HALL.test(slot.place) ? HOME : null);
+    const here = map ? target === map.here : HALL.test(slot.place);
+    const from = data.present ? map?.here : data.loc;
+    if (map && target && from && from !== target && !route(map, from, target)) continue; // пути нет — остаётся где был
     if (data.present !== here) {
       if (!move || keep.includes(character.id)) continue;
       const before = room();
       if (!move(character.id, here, slot.activity || (here ? "пришло время" : slot.place))) continue;
       happened.push({
-        text: here ? `${character.name} появляется в зале.` : `${character.name} уходит: ${slot.place}.`,
+        text: here ? `${character.name} появляется ${!map || map.here === HOME ? "в зале" : "здесь"}.` : `${character.name} уходит: ${slot.place}.`,
         ids: here ? room() : before
       });
     }
+    if (target) data.loc = target;
+    else delete data.loc;
     data.place = here ? "" : slot.place;
     data.busy = slot.activity;
   }

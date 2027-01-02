@@ -10,6 +10,8 @@ import { TEST_SCENE } from "./test-scene.js";
 import { restoreWorld } from "./undo.js";
 import { normalizeWorld } from "./pipeline/clock.js";
 import { discardTurn } from "./turn-guard.js";
+import { defaultMap, normalizeMap, addPlace, nodeByName, HOME } from "./world/map.js";
+import { normalizeInventory } from "./world/items.js";
 import { TURN_STATUSES, addMissingTurns, attachMessage, currentTurnNumber } from "./turns.js";
 
 export const SCHEMA_VERSION = 5;
@@ -87,6 +89,8 @@ export function createState() {
     current: "",
     world: { seq: 0, events: [], tasks: [] },
     worldRules: "",
+    map: defaultMap(),
+    inv: normalizeInventory(),
     hero: normalizeHero(),
     model: "",
     foldBackground: true,
@@ -179,6 +183,19 @@ function normalizeTurns(saved, messages) {
   return turns;
 }
 
+/**
+ * Сохранения до 0.9.5 хранили место NPC только текстом. Отсутствующие получают узел на карте с тем же названием;
+ * сам текст остаётся. Присутствующие стоят там же, где игрок.
+ */
+function placeNpcs(state) {
+  for (const npc of Object.values(state.npcs)) {
+    if (npc.present) { npc.loc = state.map.here; continue; }
+    if (!npc.place) continue;
+    const node = nodeByName(state.map, npc.place) ?? addPlace(state.map, { name: npc.place, from: HOME, source: "сохранение" }).node;
+    if (node) npc.loc = node.id;
+  }
+}
+
 /** Принимает сохранение любой версии и возвращает полное, проверенное состояние. */
 export function normalizeState(saved) {
   const base = createState();
@@ -201,6 +218,9 @@ export function normalizeState(saved) {
   state.characters = normalizeCharacters(saved.characters);
   state.pipeline = normalizePipeline(saved.pipeline);
   state.npcs = normalizeNpcs(saved.npcs);
+  state.map = normalizeMap(saved.map);
+  state.inv = normalizeInventory(saved.inv);
+  if (!saved.map) placeNpcs(state);
   state.notes = normalizeNotes(saved.notes);
   state.noteSeq = Number.isInteger(saved.noteSeq) ? saved.noteSeq : 0;
   state.hero = normalizeHero(saved.hero);
